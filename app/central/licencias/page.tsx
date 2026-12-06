@@ -12,7 +12,8 @@ export default async function Licencias() {
   const lic = await q(
     `select l.id, l.tipo, l.desde::text, l.hasta::text, l.nota, u.nombre, s.nombre as sucursal from licencias l join usuarios u on u.id = l.usuario_id
      left join sucursales s on s.id = u.sucursal_id where l.hasta >= ($1::date - 60) order by l.desde desc, u.nombre`, [hoy]);
-  const feriados = await q(`select fecha::text, nombre from feriados where fecha >= ($1::date - 60) order by fecha`, [hoy]);
+  const feriados = await q(`select f.id, f.fecha::text, f.nombre, s.nombre as sucursal from feriados f left join sucursales s on s.id = f.sucursal_id where f.fecha >= ($1::date - 60) order by f.fecha, s.nombre nulls first`, [hoy]);
+  const sucs = await q(`select id, nombre from sucursales where activa order by nombre`);
   const fila = (l: any) => (
     <tr key={l.id}>
       <td>{l.nombre}<span className="tenue"> · {l.sucursal ?? 'sin sucursal'}</span></td>
@@ -73,17 +74,23 @@ export default async function Licencias() {
           <FormAccion accion={guardarFeriado} boton="Cargar feriado" clase="form rejilla">
             <label htmlFor="fer-fecha">Fecha<input id="fer-fecha" name="fecha" type="date" defaultValue={hoy} required /></label>
             <label htmlFor="fer-nombre">Nombre<input id="fer-nombre" name="nombre" maxLength={80} placeholder="Ej.: Navidad" required /></label>
+            <label htmlFor="fer-sucursal">Sucursal
+              <select id="fer-sucursal" name="sucursal_id" defaultValue="">
+                <option value="">Todas las sucursales</option>
+                {sucs.map((s) => <option key={s.id} value={s.id}>Solo {s.nombre}</option>)}
+              </select>
+            </label>
           </FormAccion>
         </div>
         {feriados.length === 0 ? <p className="vacio" style={{ borderTop: '1px solid var(--line)' }}>Ningún feriado cargado.</p> : (
           <div className="scroll">
             <table className="asist feriados">
-              <thead><tr><th>Fecha</th><th>Nombre</th><th></th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Nombre</th><th>Sucursal</th><th></th></tr></thead>
               <tbody>
                 {feriados.map((f) => (
-                  <tr key={f.fecha}>
-                    <td>{fechaCorta(f.fecha)}{f.fecha === hoy && <span className="tenue"> · hoy</span>}</td><td>{f.nombre}</td>
-                    <td><FormAccion accion={quitarFeriado} boton="Quitar" secundario clase="en-linea"><input type="hidden" name="fecha" value={f.fecha} /></FormAccion></td>
+                  <tr key={f.id}>
+                    <td>{fechaCorta(f.fecha)}{f.fecha === hoy && <span className="tenue"> · hoy</span>}</td><td>{f.nombre}</td><td>{f.sucursal ?? 'Todas'}</td>
+                    <td><FormAccion accion={quitarFeriado} boton="Quitar" secundario clase="en-linea"><input type="hidden" name="feriado_id" value={f.id} /></FormAccion></td>
                   </tr>
                 ))}
               </tbody>

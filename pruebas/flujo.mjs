@@ -199,6 +199,16 @@ try {
   await m.waitForSelector('text=Ningún feriado cargado');
   await m.goto(BASE + '/central/presentismo');
   assert.match((await texto(m)).replace(/\s+/g, ' '), /Sin marcar 44 /); ok('al quitar el feriado vuelve a contar');
+  await m.goto(BASE + '/central/licencias');
+  await m.fill('#fer-nombre', 'Fiesta patronal'); await m.selectOption('#fer-sucursal', { label: 'Solo Sucursal 2' }); await m.click('button:has-text("Cargar feriado")');
+  await m.waitForSelector('td:has-text("Fiesta patronal")');
+  await m.goto(BASE + '/central/presentismo');
+  t = (await texto(m)).replace(/\s+/g, ' ');
+  assert.match(t, /Sin marcar 37 /); assert.match(t, /Feriado en esta sucursal: Fiesta patronal/);
+  assert.match(t, /Cajero 2-2 — — — Feriado/); assert.match(t, /Cajero 1-5 — — — Sin marcar/); ok('feriado de una sola sucursal: no afecta a las demás');
+  await m.goto(BASE + '/central/licencias');
+  await m.locator('tr', { hasText: 'Fiesta patronal' }).locator('button:has-text("Quitar")').click();
+  await m.waitForSelector('text=Ningún feriado cargado');
   await m.goto(BASE + '/central');
 
   // Corrección

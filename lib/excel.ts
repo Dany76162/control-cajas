@@ -47,11 +47,13 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   }
   for (const g of asist.values()) pr.addRow({ ...g, entrada: hora(g.e), salida: g.abierto ? '' : hora(g.s), estado: 'Presente' });
   // Quienes tenían que trabajar y no marcaron: ausentes (o sin marcar, si es hoy).
-  const cajeros = await q(`select u.id, u.nombre, u.dias, s.nombre as sucursal, (u.creado_at at time zone 'America/Argentina/Buenos_Aires')::date::text as alta
+  const cajeros = await q(`select u.id, u.nombre, u.dias, u.sucursal_id, s.nombre as sucursal, (u.creado_at at time zone 'America/Argentina/Buenos_Aires')::date::text as alta
     from usuarios u join sucursales s on s.id = u.sucursal_id where u.rol = 'cajero' and u.activo order by s.nombre, u.nombre`);
   const vino = new Set(turnos.map((t) => `${t.fecha}|${t.usuario_id}`));
   const lics = await q(`select usuario_id, tipo, desde::text, hasta::text from licencias where desde <= $2 and hasta >= $1`, [desde, hasta]);
-  const feriados = new Map<string, string>((await q(`select fecha::text, nombre from feriados where fecha between $1 and $2`, [desde, hasta])).map((x) => [x.fecha, x.nombre]));
+  const listaFeriados = await q(`select fecha::text, nombre, sucursal_id from feriados where fecha between $1 and $2`, [desde, hasta]);
+  const feriadoDe = (f: string, sucursalId: number): string | null =>
+    (listaFeriados.find((x) => x.fecha === f && x.sucursal_id === sucursalId) ?? listaFeriados.find((x) => x.fecha === f && !x.sucursal_id))?.nombre ?? null;
   const fin = hasta < hoy ? hasta : hoy;
   for (let d = new Date(desde + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
     const f = d.toISOString().slice(0, 10);
@@ -59,7 +61,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
       if (c.alta <= f && !vino.has(`${f}|${c.id}`)) {
         const l = lics.find((x) => x.usuario_id === c.id && x.desde <= f && x.hasta >= f);
         if (l) pr.addRow({ fecha: fechaCorta(f), sucursal: c.sucursal, cajero: c.nombre, entrada: '', salida: '', estado: l.tipo });
-        else if (trabaja(c.dias, f) && feriados.has(f)) pr.addRow({ fecha: fechaCorta(f), sucursal: c.sucursal, cajero: c.nombre, entrada: '', salida: '', estado: `Feriado: ${feriados.get(f)}` });
+        else if (trabaja(c.dias, f) && feriadoDe(f, c.sucursal_id)) pr.addRow({ fecha: fechaCorta(f), sucursal: c.sucursal, cajero: c.nombre, entrada: '', salida: '', estado: `Feriado: ${feriadoDe(f, c.sucursal_id)}` });
         else if (trabaja(c.dias, f)) pr.addRow({ fecha: fechaCorta(f), sucursal: c.sucursal, cajero: c.nombre, entrada: '', salida: '', estado: f === hoy ? 'Sin marcar' : 'Ausente' });
       }
   }

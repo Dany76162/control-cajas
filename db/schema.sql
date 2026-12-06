@@ -112,3 +112,8 @@ create table if not exists licencias (
 create index if not exists licencias_usuario on licencias(usuario_id, desde, hasta);
 -- Feriados: ese día nadie cuenta como ausente.
 create table if not exists feriados (fecha date primary key, nombre text not null);
+-- Feriados por sucursal: sucursal_id null = todas las sucursales.
+alter table feriados add column if not exists sucursal_id int references sucursales(id);
+alter table feriados drop constraint if exists feriados_pkey;
+alter table feriados add column if not exists id serial;
+create unique index if not exists feriados_unico on feriados (fecha, coalesce(sucursal_id, 0));
