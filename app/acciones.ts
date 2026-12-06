@@ -296,6 +296,8 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
   if (vac !== null && (!Number.isInteger(vac) || vac < 0 || vac > 60)) return { error: 'Los días de vacaciones por año van de 0 a 60.' };
   const iniRaw = txt(f, 'vacaciones_inicial'), inicial = iniRaw === '' ? 0 : Number(iniRaw);
   if (!Number.isInteger(inicial) || inicial < -200 || inicial > 400) return { error: 'El saldo de vacaciones de años anteriores tiene que ser un número entero de días.' };
+  const topeRaw = txt(f, 'vacaciones_tope'), topeEmp = topeRaw === '' ? null : Number(topeRaw), sinTope = f.get('vacaciones_sin_tope') === 'on';
+  if (topeEmp !== null && (!Number.isInteger(topeEmp) || topeEmp < 0 || topeEmp > 400)) return { error: 'El tope propio de vacaciones tiene que ser un número entero de días, o quedar vacío.' };
   const marcados = [1, 2, 3, 4, 5, 6, 7].filter((d) => f.get(`dia${d}`) === 'on');
   if (rol === 'cajero' && marcados.length === 0) return { error: 'Marcá al menos un día de trabajo.' };
   const dias = rol === 'cajero' && marcados.length < 7 ? marcados : null;
@@ -307,7 +309,7 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
     if (id) {
       const activo = f.get('activo') === 'on';
       if (id === yo.id && (!activo || rol !== 'central')) return { error: 'No podés darte de baja ni sacarte el rol de central a vos mismo.' };
-      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6, telefono=$7, dias=$8, fecha_ingreso=$9, vacaciones_dias=$10, vacaciones_inicial=$11 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja, telefono, dias, ingreso, vac, inicial]);
+      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6, telefono=$7, dias=$8, fecha_ingreso=$9, vacaciones_dias=$10, vacaciones_inicial=$11, vacaciones_tope=$12, vacaciones_sin_tope=$13 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja, telefono, dias, ingreso, vac, inicial, topeEmp, sinTope]);
       if (pass) await q(`update usuarios set password_hash=$2 where id=$1`, [id, await bcrypt.hash(pass, 10)]);
       if (!activo || pass) await q(`delete from sesiones where usuario_id = $1 and usuario_id <> $2`, [id, yo.id]);
       listo();
@@ -315,7 +317,7 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
     }
     if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'El usuario lleva de 3 a 30 letras o números, sin espacios.' };
     if (!pass && !telefono) return { error: 'Escribí una contraseña, o cargá el celular para mandarle el acceso por WhatsApp.' };
-    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id, telefono, dias, fecha_ingreso, vacaciones_dias, vacaciones_inicial) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [nombre, usuario, await bcrypt.hash(pass || randomBytes(24).toString('hex'), 10), rol, rol === 'cajero' ? suc : null, caja, telefono, dias, ingreso, vac, inicial]);
+    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id, telefono, dias, fecha_ingreso, vacaciones_dias, vacaciones_inicial, vacaciones_tope, vacaciones_sin_tope) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [nombre, usuario, await bcrypt.hash(pass || randomBytes(24).toString('hex'), 10), rol, rol === 'cajero' ? suc : null, caja, telefono, dias, ingreso, vac, inicial, topeEmp, sinTope]);
   } catch (e: any) {
     if (e.code === '23505') return { error: 'Ese nombre de usuario ya existe. Elegí otro.' };
     throw e;

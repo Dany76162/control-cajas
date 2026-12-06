@@ -11,7 +11,7 @@ import { guardarSucursal, guardarUsuario, guardarConfig, generarAcceso, crearEqu
 export default async function Admin() {
   await exigir('central');
   const sucs = await q(`select s.*, (select count(*)::int from cajas c where c.sucursal_id = s.id and c.activa) as cajas from sucursales s order by activa desc, nombre`);
-  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso::text, u.vacaciones_dias, u.vacaciones_inicial, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
+  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso::text, u.vacaciones_dias, u.vacaciones_inicial, u.vacaciones_tope, u.vacaciones_sin_tope, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
   const cfg = await getConfig();
   const equipos = await q(`select * from equipos where revocado_at is null and (token_hash is not null or enlace_expira_at > now()) order by creado_at`);
   const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
@@ -102,6 +102,8 @@ export default async function Admin() {
                 <label htmlFor={`ui${u.id}`}>Fecha de ingreso<input id={`ui${u.id}`} name="fecha_ingreso" type="date" defaultValue={u.fecha_ingreso ?? ''} /></label>
                 <label htmlFor={`uv${u.id}`}>Días de vacaciones por año (vacío: según antigüedad)<input id={`uv${u.id}`} name="vacaciones_dias" type="number" min={0} max={60} defaultValue={u.vacaciones_dias ?? ''} /></label>
                 <label htmlFor={`uo${u.id}`}>Días de vacaciones que traía al empezar {cfg.vacaciones_desde}<input id={`uo${u.id}`} name="vacaciones_inicial" type="number" min={-200} max={400} defaultValue={u.vacaciones_inicial} /></label>
+                <label htmlFor={`uk${u.id}`}>Tope propio de días que pasan al año siguiente (vacío: el general)<input id={`uk${u.id}`} name="vacaciones_tope" type="number" min={0} max={400} defaultValue={u.vacaciones_tope ?? ''} /></label>
+                <label htmlFor={`ux${u.id}`} className="check"><input id={`ux${u.id}`} name="vacaciones_sin_tope" type="checkbox" defaultChecked={u.vacaciones_sin_tope} /> Sin tope de vacaciones para este empleado</label>
                 <label htmlFor={`ut${u.id}`}>Celular con WhatsApp<input id={`ut${u.id}`} name="telefono" inputMode="tel" defaultValue={mostrarTelefono(u.telefono)} placeholder="11 5555-1234" /></label>
                 <label htmlFor={`up${u.id}`}>Contraseña nueva (opcional)<input id={`up${u.id}`} name="password" type="password" autoComplete="new-password" minLength={8} /></label>
                 <label htmlFor={`ua${u.id}`} className="check"><input id={`ua${u.id}`} name="activo" type="checkbox" defaultChecked={u.activo} /> Activo</label>
@@ -119,6 +121,8 @@ export default async function Admin() {
               <label htmlFor="ui-nuevo">Fecha de ingreso<input id="ui-nuevo" name="fecha_ingreso" type="date" /></label>
               <label htmlFor="uv-nuevo">Días de vacaciones por año (vacío: según antigüedad)<input id="uv-nuevo" name="vacaciones_dias" type="number" min={0} max={60} /></label>
               <label htmlFor="uo-nuevo">Días de vacaciones que traía al empezar {cfg.vacaciones_desde}<input id="uo-nuevo" name="vacaciones_inicial" type="number" min={-200} max={400} defaultValue={0} /></label>
+              <label htmlFor="uk-nuevo">Tope propio de días que pasan al año siguiente (vacío: el general)<input id="uk-nuevo" name="vacaciones_tope" type="number" min={0} max={400} /></label>
+              <label htmlFor="ux-nuevo" className="check"><input id="ux-nuevo" name="vacaciones_sin_tope" type="checkbox" /> Sin tope de vacaciones para este empleado</label>
               <label htmlFor="ut-nuevo">Celular con WhatsApp<input id="ut-nuevo" name="telefono" inputMode="tel" placeholder="11 5555-1234" /></label>
               <label htmlFor="up-nuevo">Contraseña (vacía si le mandás el acceso por WhatsApp)<input id="up-nuevo" name="password" type="password" autoComplete="new-password" minLength={8} /></label>
               <label htmlFor="ur-nuevo">Rol<select id="ur-nuevo" name="rol" defaultValue="cajero"><option value="cajero">Cajero</option><option value="central">Central</option></select></label>

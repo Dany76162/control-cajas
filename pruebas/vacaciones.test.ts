@@ -38,3 +38,11 @@ assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2026, 0), { arrastre: 4, cor
 assert.equal(saldoAcumulado(emp, tomados, 2026, 2027, 0).arrastre, 0, 'tope 0: no pasa nada');
 assert.equal(saldoAcumulado({ ...emp, vacaciones_inicial: -30 }, new Map(), 2026, 2027, 7).arrastre, -9, 'lo negativo pasa entero');
 console.log('vacaciones con tope: 5 casos OK');
+
+import { topeDe } from '../lib/vacaciones';
+assert.equal(topeDe({ vacaciones_tope: null, vacaciones_sin_tope: false }, 7), 7);
+assert.equal(topeDe({ vacaciones_tope: null, vacaciones_sin_tope: false }, null), null);
+assert.equal(topeDe({ vacaciones_tope: 10, vacaciones_sin_tope: false }, 7), 10);
+assert.equal(topeDe({ vacaciones_tope: 0, vacaciones_sin_tope: false }, 7), 0);
+assert.equal(topeDe({ vacaciones_tope: 10, vacaciones_sin_tope: true }, 7), null);
+console.log('tope por empleado: 5 casos OK');

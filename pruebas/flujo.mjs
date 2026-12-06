@@ -260,6 +260,20 @@ try {
   const xt = new ExcelJS.Workbook(); await xt.xlsx.load(await (await m.context().request.get(`${BASE}/central/exportar?desde=${fin}&hasta=${fin}`)).body());
   const ft = []; xt.getWorksheet('Saldo de vacaciones').eachRow((r) => ft.push([3, 5, 8, 9].map((i) => r.getCell(i).value ?? '').join('|')));
   assert.ok(ft.includes('Cajero 1-4|5|8|Días fijados a mano. Vencieron 3 días por el tope')); ok('Excel: el saldo respeta el tope y avisa los días vencidos');
+  await m.goto(BASE + '/central/admin');
+  await c14.locator('summary').click();
+  await c14.locator('input[name=vacaciones_tope]').fill('6');
+  await c14.locator('button:has-text("Guardar")').click();
+  await c14.locator('text=Usuario guardado').waitFor();
+  await m.goto(`${BASE}/central/licencias?anio=${anioV + 1}`);
+  assert.match(await filaSaldo(), / 6 · vencieron 2 · tope propio de 6 3 · fijado a mano 0 9$/); ok('tope propio del empleado: reemplaza al general');
+  await m.goto(BASE + '/central/admin');
+  await c14.locator('summary').click();
+  await c14.locator('input[name=vacaciones_sin_tope]').check();
+  await c14.locator('button:has-text("Guardar")').click();
+  await c14.locator('text=Usuario guardado').waitFor();
+  await m.goto(`${BASE}/central/licencias?anio=${anioV + 1}`);
+  assert.match(await filaSaldo(), / 8 · sin tope 3 · fijado a mano 0 11$/); ok('empleado sin tope: le pasa todo el saldo aunque haya tope general');
   await m.goto(BASE + '/central');
 
   // Corrección

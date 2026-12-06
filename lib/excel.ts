@@ -84,7 +84,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   for (let a = anioVacaciones(desde); a <= anioVacaciones(hasta); a++)
     for (const c of (await calcularSaldos(a)).saldos)
       sv.addRow({ anio: a, sucursal: c.sucursal ?? '', nombre: c.nombre, ingreso: c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '', arrastre: c.arrastre, corresponden: c.corresponden, usados: c.usados, saldo: c.saldo,
-        obs: [c.saldo === null ? 'Falta cargar ingreso o días' : c.aMano ? 'Días fijados a mano' : '', c.vencidos > 0 ? `Vencieron ${c.vencidos} días por el tope` : ''].filter(Boolean).join('. ') });
+        obs: [c.saldo === null ? 'Falta cargar ingreso o días' : c.aMano ? 'Días fijados a mano' : '', c.vencidos > 0 ? `Vencieron ${c.vencidos} días por el tope` : '', c.topePropio ? c.topePropio.charAt(0).toUpperCase() + c.topePropio.slice(1) : ''].filter(Boolean).join('. ') });
   for (const h of [ws, tk, pr, sv, res]) {
     h.getRow(1).font = { bold: true };
     h.views = [{ state: 'frozen', ySplit: 1 }];

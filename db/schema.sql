@@ -130,3 +130,6 @@ insert into config (clave, valor)
     then extract(year from now() at time zone 'America/Argentina/Buenos_Aires') - 1
     else extract(year from now() at time zone 'America/Argentina/Buenos_Aires') end)::int::text
   on conflict do nothing;
+-- Tope de arrastre de vacaciones por empleado: número propio, o sin tope. Si no se carga, vale el general.
+alter table usuarios add column if not exists vacaciones_tope int check (vacaciones_tope between 0 and 400);
+alter table usuarios add column if not exists vacaciones_sin_tope boolean not null default false;

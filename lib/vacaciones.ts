@@ -54,3 +54,9 @@ export function saldoAcumulado(c: DatosVacaciones, tomadosPorAnio: Map<number, n
   const sinDatos = corresponden === null || (anio >= desde && arrastre === null);
   return { arrastre, corresponden, usados, saldo: sinDatos ? null : (arrastre ?? 0) + corresponden! - usados, vencidos: arrastre === null ? 0 : vencidos };
 }
+
+// Tope que le toca a un empleado: sin tope si así se marcó, el propio si tiene, o el general.
+export function topeDe(c: { vacaciones_tope: number | null; vacaciones_sin_tope: boolean }, general: number | null): number | null {
+  if (c.vacaciones_sin_tope) return null;
+  return c.vacaciones_tope ?? general;
+}
