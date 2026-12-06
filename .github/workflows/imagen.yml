@@ -1,9 +1,7 @@
-# Publica la imagen del sistema en cada cambio de main. Las instalaciones de los clientes usan
-# ghcr.io/dany76162/control-cajas:latest y se actualizan volviendo a desplegar.
+# Publica la imagen del sistema en ghcr.io/dany76162/control-cajas. Se corre a mano desde Actions
+# (hoy las instalaciones usan el repositorio directamente; la imagen queda como alternativa).
 name: Publicar imagen
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
