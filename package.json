@@ -9,6 +9,7 @@
     "migrar": "tsx scripts/migrar.ts",
     "demo": "tsx scripts/demo.ts",
     "prueba": "tsx pruebas/monto.test.ts && tsx pruebas/estado.test.ts && tsx pruebas/telefono.test.ts && tsx pruebas/dias.test.ts && tsx pruebas/vacaciones.test.ts",
+    "prueba:app": "node pruebas/app.mjs",
     "prueba:instalar": "node pruebas/instalar.mjs",
     "prueba:flujo": "node pruebas/flujo.mjs"
   },

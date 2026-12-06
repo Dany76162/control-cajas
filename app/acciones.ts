@@ -218,6 +218,30 @@ export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultad
   return { ok: 'Configuración guardada.' };
 }
 
+// Nombre y logo de la empresa: se ven en el encabezado y en el ícono de la app instalada.
+export async function guardarMarca(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const empresa = txt(f, 'empresa').slice(0, 40);
+  const guardar = (clave: string, valor: string) => q(`insert into config (clave, valor) values ($1, $2) on conflict (clave) do update set valor = excluded.valor`, [clave, valor]);
+  await guardar('empresa', empresa);
+  const l512 = f.get('logo_512'), l192 = f.get('logo_192');
+  if (f.get('quitar_logo') === 'on') {
+    await q(`delete from config where clave in ('logo_192', 'logo_512', 'logo_version')`);
+  } else if (l512 instanceof File && l192 instanceof File && l512.size > 0 && l192.size > 0) {
+    const png = async (a: File) => {
+      const b = Buffer.from(await a.arrayBuffer());
+      return b.length <= 1_500_000 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? b.toString('base64') : null;
+    };
+    const a = await png(l512), b = await png(l192);
+    if (!a || !b) return { error: 'No se pudo usar esa imagen como logo. Probá con otra.' };
+    await guardar('logo_512', a);
+    await guardar('logo_192', b);
+    await guardar('logo_version', String(Date.now()));
+  }
+  revalidatePath('/', 'layout');
+  return { ok: 'Empresa guardada.' };
+}
+
 // ---------- Central: correcciones ----------
 export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultado> {
   const u = await sesion('central');

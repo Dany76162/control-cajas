@@ -19,7 +19,8 @@ body{background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--body)}
 a{color:var(--accent)}
 .wrap{max-width:1160px;margin:0 auto;padding:16px 16px 48px;display:flex;flex-direction:column;gap:20px}
 .top{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.marca{font:700 18px var(--display);color:var(--ink);text-decoration:none}
+.marca{font:700 18px var(--display);color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;gap:10px}
+.logo{border-radius:6px;display:block}
 .quien{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
 .quien nav{display:flex;gap:14px}
 h1{font:700 24px/1.2 var(--display);margin:0;text-wrap:balance}

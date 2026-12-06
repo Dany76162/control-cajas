@@ -18,6 +18,7 @@ Next.js + PostgreSQL. Horarios en hora de Argentina, registrados por el servidor
 - Licencias y feriados (generales o por sucursal) y saldo de vacaciones por año.
 - Excel por rango de fechas y descarga del día (Excel + fotos por sucursal y caja).
 - Administración: sucursales, cajas, usuarios, equipos habilitados y configuración.
+- App instalable: el sistema se instala desde el navegador (botón **Instalar app**) y queda con ícono en el escritorio o en el celular, con el nombre y el logo de la empresa, que se cargan en Administración, Empresa y app.
 - Acceso por WhatsApp: enlace de un solo uso para que el empleado elija su contraseña.
 
 ## Instalar para un cliente en Railway

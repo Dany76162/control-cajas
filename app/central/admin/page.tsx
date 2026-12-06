@@ -3,16 +3,19 @@ import { q, getConfig } from '@/lib/db';
 import { FormAccion } from '@/componentes/FormAccion';
 import { BotonWhatsApp } from '@/componentes/BotonWhatsApp';
 import { FormEquipo } from '@/componentes/FormEquipo';
+import { FormMarca } from '@/componentes/FormMarca';
+import { getMarca } from '@/lib/marca';
 import { diaHora } from '@/lib/fecha';
 import { DIAS, resumenDias } from '@/lib/dias';
 import { mostrarTelefono } from '@/lib/telefono';
-import { guardarSucursal, guardarUsuario, guardarConfig, generarAcceso, crearEquipo, revocarEquipo } from '../../acciones';
+import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo } from '../../acciones';
 
 export default async function Admin() {
   await exigir('central');
   const sucs = await q(`select s.*, (select count(*)::int from cajas c where c.sucursal_id = s.id and c.activa) as cajas from sucursales s order by activa desc, nombre`);
   const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso::text, u.vacaciones_dias, u.vacaciones_inicial, u.vacaciones_tope, u.vacaciones_sin_tope, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
   const cfg = await getConfig();
+  const marca = await getMarca();
   const equipos = await q(`select * from equipos where revocado_at is null and (token_hash is not null or enlace_expira_at > now()) order by creado_at`);
   const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
   const opcionesCaja = sucs.filter((s) => s.activa).map((s) => (
@@ -40,6 +43,13 @@ export default async function Admin() {
             <label htmlFor="cfg-foto" className="check"><input id="cfg-foto" name="foto_obligatoria" type="checkbox" defaultChecked={cfg.foto_obligatoria} /> Exigir foto en cada ticket</label>
             <label htmlFor="cfg-presente" className="check"><input id="cfg-presente" name="presente_restringido" type="checkbox" defaultChecked={cfg.presente_restringido} /> Marcar presente solo desde equipos habilitados de la sucursal</label>
           </FormAccion>
+        </div>
+      </section>
+      <section className="panel">
+        <h2 className="ph">Empresa y app</h2>
+        <div className="pad col">
+          <FormMarca accion={guardarMarca} empresa={marca.empresa} conLogo={marca.conLogo} version={marca.version} />
+          <p className="ayuda">El nombre y el logo aparecen arriba en todas las pantallas y en el ícono de la app. Para dejar el sistema como app en una computadora o un celular: abrilo en Chrome o Edge y tocá <b>Instalar app</b> (arriba). En iPhone: abrilo en Safari, tocá Compartir y elegí «Agregar a inicio».</p>
         </div>
       </section>
       <section className="panel">
