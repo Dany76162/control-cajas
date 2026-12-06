@@ -40,7 +40,11 @@ Para que el enlace funcione en la cuenta de Railway de un cliente, el repositori
 
 ### Actualizar a los clientes
 
-En la cuenta del cliente, volver a desplegar el servicio web para tomar la última versión. Al arrancar, el sistema actualiza solo las tablas y no toca los datos.
+Las instalaciones hechas con el enlace no se actualizan solas. En la cuenta de Railway del cliente, dentro del proyecto, aparece el botón **Update available** (arriba a la izquierda; también en control-cajas, Settings, Source, **Check for updates**). Al tocarlo, Railway despliega la última versión de `main`. El sistema sigue andando mientras tanto, actualiza solo las tablas al arrancar y no toca los datos.
+
+No tocar **Eject** ni **Disconnect** en esa sección: la instalación dejaría de recibir actualizaciones.
+
+En la plantilla, las variables de Postgres `PGDATA`, `PGPORT`, `POSTGRES_DB`, `POSTGRES_USER`, `SSL_CERT_DAYS` y `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` tienen que quedar con valor fijo para que la instalación no las pida.
 
 ### Instalación a mano
 
