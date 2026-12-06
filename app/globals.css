@@ -125,3 +125,5 @@ table.asist tr:first-child th{border-top:0}
 .equipos ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .equipos li{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
 .equipos .btn{padding:5px 10px;font-size:14px}
+.dias{grid-column:1/-1;border:1px solid var(--line);border-radius:6px;margin:0;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 18px}
+.dias legend{font-size:13px;font-weight:600;color:var(--muted);padding:0 4px}

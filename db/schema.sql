@@ -96,3 +96,5 @@ create table if not exists equipos (
   creado_at timestamptz not null default now()
 );
 insert into config (clave, valor) values ('presente_restringido', '0') on conflict do nothing;
+-- Días de trabajo del empleado (1 = lunes ... 7 = domingo). Null = todos los días.
+alter table usuarios add column if not exists dias int[];

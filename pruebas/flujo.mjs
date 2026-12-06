@@ -127,7 +127,9 @@ try {
   const ws = wb.getWorksheet('Turnos');
   assert.equal(ws.rowCount, 4);
   assert.equal(ws.getRow(2).getCell(13).value, 1650000);
-  assert.equal(wb.getWorksheet('Resumen por sucursal').getRow(2).getCell(6).value, 1950000); assert.equal(wb.getWorksheet('Tickets').rowCount, 4); ok('Excel: 3 turnos del día, sus tickets y resumen por sucursal');
+  assert.equal(wb.getWorksheet('Resumen por sucursal').getRow(2).getCell(6).value, 1950000); assert.equal(wb.getWorksheet('Tickets').rowCount, 4);
+  const hp = wb.getWorksheet('Presentismo');
+  assert.equal(hp.rowCount, 49); assert.equal(hp.getRow(49).getCell(6).value, 'Sin marcar'); ok('Excel: 3 turnos del día, sus tickets y resumen por sucursal');
   const sin = await (await b.newContext()).request.get(`${BASE}/central/exportar?desde=${hoy}&hasta=${hoy}`);
   assert.equal(sin.status(), 401); ok('Excel sin sesión: no autorizado');
 
@@ -149,6 +151,17 @@ try {
   assert.match(t, /Cajero 1-2 \d\d:\d\d — Caja 1 Trabajando/);
   assert.match(t, /Cajero 2-1 \d\d:\d\d \d\d:\d\d — Se retiró/);
   assert.match(t, /Cajero 1-3 — — — Sin marcar/); ok('presentismo: entrada, salida, caja y quién falta marcar');
+  // Días de trabajo: quien no trabaja hoy figura de franco, no como faltante
+  const nDia = new Date(hoy + 'T00:00:00Z').getUTCDay() || 7;
+  await m.goto(BASE + '/central/admin');
+  const c13 = m.locator('details.item:has(> summary:has-text("Cajero 1-3 ·"))');
+  await c13.locator('summary').click();
+  await c13.locator(`input[name=dia${nDia}]`).uncheck();
+  await c13.locator('button:has-text("Guardar")').click();
+  await c13.locator('text=Usuario guardado').waitFor();
+  await m.goto(BASE + '/central/presentismo');
+  t = (await texto(m)).replace(/\s+/g, ' ');
+  assert.match(t, /Sin marcar 44 /); assert.match(t, /De franco 1 /); assert.match(t, /Cajero 1-3 — — — Franco/); ok('días de trabajo: el que tiene franco hoy no cuenta como faltante');
   await m.goto(BASE + '/central');
 
   // Corrección
