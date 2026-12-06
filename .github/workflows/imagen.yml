@@ -1,0 +1,28 @@
+# Publica la imagen del sistema en cada cambio de main. Las instalaciones de los clientes usan
+# ghcr.io/dany76162/control-cajas:latest y se actualizan volviendo a desplegar.
+name: Publicar imagen
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  imagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.imagen
+          push: true
+          tags: |
+            ghcr.io/dany76162/control-cajas:latest
+            ghcr.io/dany76162/control-cajas:${{ github.sha }}

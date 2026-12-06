@@ -34,9 +34,16 @@ No hay que escribir ninguna variable: la base de datos viene conectada en la pla
 
 ### Armar la plantilla (una sola vez)
 
-En un proyecto que ya funciona (repositorio + PostgreSQL + volumen + dominio): **Settings del proyecto, Generate Template from Project**. Revisar que la plantilla tenga el servicio web con `DATABASE_URL = ${{Postgres.DATABASE_URL}}`, el volumen montado en `/data` y el dominio público, sin `ADMIN_USUARIO`, `ADMIN_PASSWORD` ni `FOTOS_DIR`. Guardar y copiar el enlace.
+La plantilla usa la imagen publicada del sistema, no el repositorio, así funciona en la cuenta de Railway de cualquier cliente sin darle acceso al código:
 
-El repositorio es privado: la cuenta de Railway que despliega la plantilla tiene que tener acceso de GitHub a este repositorio.
+- Servicio web: imagen `ghcr.io/dany76162/control-cajas:latest`, con `DATABASE_URL = ${{Postgres.DATABASE_URL}}`, un volumen en `/data` y dominio público.
+- Servicio PostgreSQL.
+
+La imagen la publica sola la acción **Publicar imagen** de GitHub en cada cambio de `main` (archivo `Dockerfile.imagen`). El paquete tiene que estar como público en GitHub (Packages, control-cajas, Package settings, Change visibility).
+
+### Actualizar a los clientes
+
+Cada cambio en `main` publica una imagen nueva. En la cuenta del cliente, el servicio web se actualiza volviendo a desplegarlo (Redeploy) o activando las actualizaciones automáticas de la imagen en Settings del servicio. Al arrancar, el sistema actualiza solo las tablas y no toca los datos.
 
 ### Instalación a mano
 

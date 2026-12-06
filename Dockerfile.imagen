@@ -1,0 +1,15 @@
+# Imagen del sistema para instalar en cualquier cuenta de Railway sin acceso al repositorio.
+# Se llama Dockerfile.imagen (y no Dockerfile) para que Railway no la use al desplegar desde GitHub.
+FROM node:22-slim AS armado
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=armado /app ./
+EXPOSE 3000
+CMD ["npm", "start"]
