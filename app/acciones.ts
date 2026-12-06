@@ -1,0 +1,284 @@
+'use server';
+
+import bcrypt from 'bcryptjs';
+import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
+import { randomBytes } from 'crypto';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
+import { pool, q, HOY_SQL, getConfig } from '@/lib/db';
+import { FOTOS_DIR } from '@/lib/fotos';
+import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
+import { parseMonto, formatMonto } from '@/lib/monto';
+
+export type Resultado = { error?: string; ok?: string } | null;
+const MONTO_INVALIDO = 'Escribí el monto en pesos, por ejemplo 850000 o 850.000,50.';
+
+async function sesion(rol: 'cajero' | 'central'): Promise<Usuario | null> {
+  const u = await getSesion();
+  return u && u.rol === rol ? u : null;
+}
+const SIN_PERMISO: Resultado = { error: 'Tu sesión venció o no tenés permiso. Volvé a ingresar.' };
+const txt = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
+const num = (f: FormData, k: string) => { const n = Number(f.get(k)); return Number.isInteger(n) && n > 0 ? n : null; };
+function listo() { revalidatePath('/', 'layout'); }
+
+// ---------- Ingreso ----------
+const intentos = new Map<string, { n: number; hasta: number }>();
+
+export async function ingresar(_: Resultado, f: FormData): Promise<Resultado> {
+  const usuario = txt(f, 'usuario').toLowerCase(), pass = String(f.get('password') ?? '');
+  if (!usuario || !pass) return { error: 'Completá usuario y contraseña.' };
+  const i = intentos.get(usuario);
+  if (i && i.n >= 5 && i.hasta > Date.now()) return { error: 'Demasiados intentos fallidos. Esperá 5 minutos y probá de nuevo.' };
+  const [u] = await q(`select id, password_hash from usuarios where usuario = $1 and activo`, [usuario]);
+  const bien = await bcrypt.compare(pass, u?.password_hash ?? '$2b$10$0000000000000000000000000000000000000000000000000000.');
+  if (!u || !bien) {
+    const n = i && i.hasta > Date.now() ? i.n + 1 : 1;
+    intentos.set(usuario, { n, hasta: Date.now() + 5 * 60_000 });
+    return { error: 'Usuario o contraseña incorrectos.' };
+  }
+  intentos.delete(usuario);
+  await crearSesion(u.id);
+  redirect('/');
+}
+
+export async function salir() {
+  await cerrarSesion();
+  redirect('/login');
+}
+
+// ---------- Cajero ----------
+export async function marcarPresente(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('cajero');
+  if (!u) return SIN_PERMISO;
+  const suc = num(f, 'sucursal_id');
+  const [s] = await q(`select id from sucursales where id = $1 and activa`, [suc]);
+  if (!s) return { error: 'Elegí la sucursal donde estás trabajando.' };
+  try {
+    await q(`insert into turnos (fecha, usuario_id, sucursal_id) values (${HOY_SQL}, $1, $2)`, [u.id, suc]);
+  } catch (e: any) {
+    if (e.code === '23505') return { error: 'Ya tenés un turno abierto. Cerralo antes de empezar otro.' };
+    throw e;
+  }
+  listo();
+  return null;
+}
+
+export async function abrirCaja(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('cajero');
+  if (!u) return SIN_PERMISO;
+  const caja = num(f, 'caja_id'), monto = parseMonto(txt(f, 'monto'));
+  if (!caja) return { error: 'Elegí la caja que vas a abrir.' };
+  if (monto === null) return { error: MONTO_INVALIDO };
+  try {
+    const r = await pool.query(
+      `update turnos t set caja_id = c.id, apertura_at = now(), monto_inicial = $3
+       from cajas c where c.id = $2 and c.activa and c.sucursal_id = t.sucursal_id
+       and t.usuario_id = $1 and t.cierre_at is null and t.caja_id is null`,
+      [u.id, caja, monto],
+    );
+    if (r.rowCount === 0) return { error: 'No se pudo abrir esa caja. Recargá la página y probá de nuevo.' };
+  } catch (e: any) {
+    if (e.code === '23505') return { error: 'Esa caja ya la tiene abierta otro cajero. Elegí otra o pedile que cierre su turno.' };
+    throw e;
+  }
+  listo();
+  return null;
+}
+
+export async function cargarConteo(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('cajero');
+  if (!u) return SIN_PERMISO;
+  const monto = parseMonto(txt(f, 'monto'));
+  if (monto === null) return { error: MONTO_INVALIDO };
+  const r = await pool.query(
+    `update turnos set conteo_at = now(), monto_conteo = $2
+     where usuario_id = $1 and cierre_at is null and caja_id is not null and conteo_at is null`,
+    [u.id, monto],
+  );
+  if (r.rowCount === 0) return { error: 'El conteo de este turno ya estaba cargado. Si hay un error, avisá a la central para que lo corrija.' };
+  listo();
+  return null;
+}
+
+export async function cerrarCaja(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('cajero');
+  if (!u) return SIN_PERMISO;
+  const monto = parseMonto(txt(f, 'monto'));
+  if (monto === null) return { error: MONTO_INVALIDO };
+  if (f.get('confirmo') !== 'on') return { error: 'Marcá la casilla para confirmar el cierre.' };
+  const [t] = await q(`select t.id, t.monto_conteo, (select count(*)::int from cargas g where g.turno_id = t.id and g.anulada_at is null) as n,
+    (select coalesce(sum(g.monto), 0) from cargas g where g.turno_id = t.id and g.anulada_at is null) as suma
+    from turnos t where t.usuario_id = $1 and t.cierre_at is null and t.caja_id is not null`, [u.id]);
+  if (!t) return { error: 'No tenés una caja abierta.' };
+  if (t.n > 0 && monto !== t.suma && f.get('con_diferencia') !== 'on')
+    return { error: `El total que escribiste (${formatMonto(monto)}) no coincide con la suma de tus tickets (${formatMonto(t.suma)}). Diferencia: ${formatMonto(Math.abs(monto - t.suma))}. Revisá el monto o los tickets. Si está bien así, marcá "Cierro con diferencia".` };
+  if (t.monto_conteo !== null && monto < t.monto_conteo)
+    return { error: `El total del turno no puede ser menor que el conteo del mediodía (${formatMonto(t.monto_conteo)}). Revisá el monto.` };
+  await q(`update turnos set cierre_at = now(), monto_cierre = $2 where id = $1 and cierre_at is null`, [t.id, monto]);
+  listo();
+  return null;
+}
+
+export async function registrarSalida(_: Resultado, _f: FormData): Promise<Resultado> {
+  const u = await sesion('cajero');
+  if (!u) return SIN_PERMISO;
+  await q(`update turnos set cierre_at = now() where usuario_id = $1 and cierre_at is null and caja_id is null`, [u.id]);
+  listo();
+  return null;
+}
+
+// ---------- Tickets ----------
+export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('cajero');
+  if (!u) return SIN_PERMISO;
+  const monto = parseMonto(txt(f, 'monto'));
+  if (monto === null || monto <= 0) return { error: MONTO_INVALIDO };
+  const [t] = await q(`select id from turnos where usuario_id = $1 and cierre_at is null and caja_id is not null`, [u.id]);
+  if (!t) return { error: 'No tenés una caja abierta.' };
+  const foto = f.get('foto');
+  let archivo: string | null = null;
+  if (foto instanceof File && foto.size > 0) {
+    const buf = Buffer.from(await foto.arrayBuffer());
+    if (buf.length > 3_000_000 || buf[0] !== 0xff || buf[1] !== 0xd8) return { error: 'No se pudo leer la foto. Sacala de nuevo.' };
+    archivo = `${t.id}-${randomBytes(8).toString('hex')}.jpg`;
+    await mkdir(/*turbopackIgnore: true*/ FOTOS_DIR, { recursive: true });
+    await writeFile(join(/*turbopackIgnore: true*/ FOTOS_DIR, archivo), buf);
+  } else if ((await getConfig()).foto_obligatoria) return { error: 'Sacale una foto al ticket para poder cargarlo.' };
+  await q(`insert into cargas (turno_id, monto, foto) values ($1, $2, $3)`, [t.id, monto, archivo]);
+  const [s] = await q(`select count(*)::int as n, sum(monto) as suma from cargas where turno_id = $1 and anulada_at is null`, [t.id]);
+  listo();
+  return { ok: `Ticket de ${formatMonto(monto)} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
+}
+
+export async function anularTicket(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await getSesion();
+  if (!u) return SIN_PERMISO;
+  const id = num(f, 'carga_id'), motivo = txt(f, 'motivo');
+  if (!id) return { error: 'Ticket inválido.' };
+  if (motivo.length < 5) return { error: 'Escribí por qué lo anulás (5 caracteres o más).' };
+  // El cajero solo anula tickets propios con el turno abierto; la central, cualquiera.
+  const r = await pool.query(
+    `update cargas g set anulada_at = now(), anulada_motivo = $2, anulada_por = $3 from turnos t
+     where g.id = $1 and t.id = g.turno_id and g.anulada_at is null and ($4 or (t.usuario_id = $3 and t.cierre_at is null))`,
+    [id, motivo, u.id, u.rol === 'central'],
+  );
+  if (r.rowCount === 0) return { error: 'No se pudo anular. Si el turno ya está cerrado, pedíselo a la central.' };
+  listo();
+  return null;
+}
+
+export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const monto = parseMonto(txt(f, 'monto_inicial'));
+  if (monto === null) return { error: MONTO_INVALIDO };
+  await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0']);
+  listo();
+  return { ok: 'Configuración guardada.' };
+}
+
+// ---------- Central: correcciones ----------
+export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  const id = num(f, 'turno_id'), motivo = txt(f, 'motivo');
+  if (!id) return { error: 'Turno inválido.' };
+  if (motivo.length < 5) return { error: 'Escribí el motivo de la corrección (5 caracteres o más).' };
+  const campos = ['monto_inicial', 'monto_conteo', 'monto_cierre'] as const;
+  const nuevos: Record<string, number | null> = {};
+  for (const c of campos) {
+    const raw = txt(f, c);
+    if (raw === '') { nuevos[c] = null; continue; }
+    const m = parseMonto(raw);
+    if (m === null) return { error: MONTO_INVALIDO };
+    nuevos[c] = m;
+  }
+  const cli = await pool.connect();
+  try {
+    await cli.query('begin');
+    const t = (await cli.query(`select * from turnos where id = $1 for update`, [id])).rows[0];
+    if (!t) { await cli.query('rollback'); return { error: 'Ese turno no existe.' }; }
+    if (!t.caja_id) { await cli.query('rollback'); return { error: 'Este turno no tiene caja abierta; no hay montos para corregir.' }; }
+    const fin: Record<string, number | null> = {};
+    let cambios = 0;
+    for (const c of campos) fin[c] = nuevos[c] ?? t[c];
+    if (fin.monto_cierre !== null && fin.monto_conteo !== null && fin.monto_cierre < fin.monto_conteo) {
+      await cli.query('rollback');
+      return { error: 'El total del turno no puede ser menor que el conteo del mediodía.' };
+    }
+    for (const c of campos) {
+      if (nuevos[c] === null || nuevos[c] === t[c]) continue;
+      cambios++;
+      await cli.query(`insert into correcciones (turno_id, usuario_id, campo, anterior, nuevo, motivo) values ($1,$2,$3,$4,$5,$6)`, [id, u.id, c, t[c], nuevos[c], motivo]);
+      const hora = c === 'monto_conteo' ? ', conteo_at = coalesce(conteo_at, now())' : c === 'monto_cierre' ? ', cierre_at = coalesce(cierre_at, now())' : '';
+      await cli.query(`update turnos set ${c} = $2${hora} where id = $1`, [id, nuevos[c]]);
+    }
+    await cli.query('commit');
+    if (!cambios) return { error: 'No cambiaste ningún monto. Escribí el valor nuevo solo en lo que quieras corregir.' };
+  } catch (e) {
+    await cli.query('rollback');
+    throw e;
+  } finally {
+    cli.release();
+  }
+  listo();
+  return { ok: 'Corrección guardada.' };
+}
+
+// ---------- Central: administración ----------
+async function ajustarCajas(sucursalId: number, n: number) {
+  await q(`insert into cajas (sucursal_id, numero) select $1, g from generate_series(1, $2::int) g on conflict (sucursal_id, numero) do update set activa = true`, [sucursalId, n]);
+  await q(`update cajas set activa = false where sucursal_id = $1 and numero > $2`, [sucursalId, n]);
+}
+
+export async function guardarSucursal(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const id = num(f, 'id'), nombre = txt(f, 'nombre'), direccion = txt(f, 'direccion'), localidad = txt(f, 'localidad');
+  const n = Number(f.get('cajas'));
+  if (!nombre || !direccion || !localidad) return { error: 'Completá nombre, dirección y localidad.' };
+  if (!Number.isInteger(n) || n < 1 || n > 50) return { error: 'La cantidad de cajas tiene que ser un número entre 1 y 50.' };
+  if (id) {
+    const activa = f.get('activa') === 'on';
+    const [{ k }] = await q<{ k: number }>(`select count(*)::int as k from turnos t join cajas c on c.id = t.caja_id where t.sucursal_id = $1 and t.cierre_at is null and (not $2 or c.numero > $3)`, [id, activa, n]);
+    if (k > 0) return { error: 'Hay cajas abiertas que quedarían dadas de baja. Esperá a que cierren el turno.' };
+    await q(`update sucursales set nombre=$2, direccion=$3, localidad=$4, activa=$5 where id=$1`, [id, nombre, direccion, localidad, activa]);
+    await ajustarCajas(id, n);
+    listo();
+    return { ok: 'Sucursal guardada.' };
+  }
+  const [s] = await q<{ id: number }>(`insert into sucursales (nombre, direccion, localidad) values ($1,$2,$3) returning id`, [nombre, direccion, localidad]);
+  await ajustarCajas(s.id, n);
+  listo();
+  return { ok: `${nombre} creada con ${n} cajas.` };
+}
+
+export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resultado> {
+  const yo = await sesion('central');
+  if (!yo) return SIN_PERMISO;
+  const id = num(f, 'id'), nombre = txt(f, 'nombre'), usuario = txt(f, 'usuario').toLowerCase(), pass = String(f.get('password') ?? '');
+  const rol = txt(f, 'rol'), suc = num(f, 'sucursal_id');
+  if (!nombre) return { error: 'Completá el nombre.' };
+  if (rol !== 'cajero' && rol !== 'central') return { error: 'Elegí el rol.' };
+  if (rol === 'cajero' && !suc) return { error: 'Elegí la sucursal habitual del cajero.' };
+  if (pass && pass.length < 8) return { error: 'La contraseña tiene que tener 8 caracteres o más.' };
+  try {
+    if (id) {
+      const activo = f.get('activo') === 'on';
+      if (id === yo.id && (!activo || rol !== 'central')) return { error: 'No podés darte de baja ni sacarte el rol de central a vos mismo.' };
+      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo]);
+      if (pass) await q(`update usuarios set password_hash=$2 where id=$1`, [id, await bcrypt.hash(pass, 10)]);
+      if (!activo || pass) await q(`delete from sesiones where usuario_id = $1 and usuario_id <> $2`, [id, yo.id]);
+      listo();
+      return { ok: 'Usuario guardado.' };
+    }
+    if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'El usuario lleva de 3 a 30 letras o números, sin espacios.' };
+    if (!pass) return { error: 'Escribí una contraseña de 8 caracteres o más.' };
+    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id) values ($1,$2,$3,$4,$5)`, [nombre, usuario, await bcrypt.hash(pass, 10), rol, rol === 'cajero' ? suc : null]);
+  } catch (e: any) {
+    if (e.code === '23505') return { error: 'Ese nombre de usuario ya existe. Elegí otro.' };
+    throw e;
+  }
+  listo();
+  return { ok: `Usuario ${usuario} creado.` };
+}

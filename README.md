@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Control de cajas
 
-## Getting Started
+Presentismo y recaudación por sucursal. Cada cajero marca presente, abre su caja, carga el conteo del mediodía y cierra; la central ve todas las sucursales en un panel, corrige montos y descarga Excel.
 
-First, run the development server:
+Next.js + PostgreSQL. Horarios en hora de Argentina, registrados por el servidor.
+
+## Correr en local
 
 ```bash
+cp .env.example .env   # y exportar esas variables en la terminal
+npm install
+npm run migrar         # crea las tablas y el primer usuario de la central
+npm run demo           # opcional: 6 sucursales, 8 cajas y cajeros s1c1…s6c8 (clave "cajero1234")
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Pruebas
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run prueba         # montos y reglas de estado
+npm run prueba:flujo   # punta a punta; necesita la app corriendo (BASE) con una base recién creada con migrar + demo y central/central1234
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Railway
 
-## Learn More
+1. Proyecto con un servicio PostgreSQL y este repositorio como servicio web.
+2. Variables del servicio web: `DATABASE_URL` (referencia a la del PostgreSQL), `ADMIN_USUARIO` y `ADMIN_PASSWORD` (8 caracteres o más; solo se usan para crear el primer usuario).
+3. Un volumen montado (por ejemplo en `/data`) y la variable `FOTOS_DIR=/data/fotos`, para que las fotos de los tickets no se pierdan en cada despliegue.
+4. `npm start` corre la migración y levanta la app en el puerto que da Railway.
 
-To learn more about Next.js, take a look at the following resources:
+## Reglas
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Un turno es un cajero en una caja. Una caja puede tener varios turnos por día (cambios de turno), nunca dos abiertos a la vez.
+- El cajero carga los tickets uno por uno (monto y foto); no se editan, se anulan con motivo.
+- Recaudado del turno = suma de sus tickets. Si no cargó tickets, el total de cierre o el conteo del mediodía.
+- Si el total contado al cierre no coincide con la suma de tickets, el turno queda "Cerrado con diferencia".
+- El cambio inicial sugerido (5.000) y la foto obligatoria se configuran en Administración.
+- "Falta conteo": turno abierto antes de las 13:00 sin conteo a las 13:30 (`lib/estado.ts`).
+- El cajero no puede modificar lo cargado; las correcciones las hace la central y quedan en el historial.

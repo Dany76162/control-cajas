@@ -1,0 +1,65 @@
+import ExcelJS from 'exceljs';
+import { q, TICKETS_SQL } from './db';
+import { hora, hoyAR, fechaCorta } from './fecha';
+import { estadoTurno, recaudado, diferencia, type Turno } from './estado';
+
+// Arma el Excel de un rango de fechas: turnos, tickets, presentismo y resumen por sucursal.
+export async function construirExcel(desde: string, hasta: string): Promise<Buffer> {
+  const turnos = await q<Turno & { sucursal: string; direccion: string; localidad: string }>(
+    `select t.*, ${TICKETS_SQL}, u.nombre as cajero, c.numero, s.nombre as sucursal, s.direccion, s.localidad from turnos t
+     join usuarios u on u.id = t.usuario_id join sucursales s on s.id = t.sucursal_id left join cajas c on c.id = t.caja_id
+     where t.fecha between $1 and $2 order by t.fecha, s.nombre, c.numero nulls last, t.presente_at`, [desde, hasta]);
+  const hoy = hoyAR();
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Turnos');
+  ws.columns = [
+    { header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Dirección', key: 'dir', width: 24 },
+    { header: 'Localidad', key: 'loc', width: 18 }, { header: 'Caja', key: 'caja', width: 7 }, { header: 'Cajero', key: 'cajero', width: 24 },
+    { header: 'Presente', key: 'pres', width: 10 }, { header: 'Apertura', key: 'ap', width: 10 }, { header: 'Cambio inicial', key: 'ini', width: 15 },
+    { header: 'Hora conteo', key: 'hc', width: 12 }, { header: 'Conteo mediodía', key: 'conteo', width: 16 }, { header: 'Hora cierre', key: 'hci', width: 12 },
+    { header: 'Total cierre', key: 'cierre', width: 15 }, { header: 'Recaudado', key: 'rec', width: 15 }, { header: 'Estado', key: 'estado', width: 22 },
+    { header: 'Tickets', key: 'tn', width: 9 }, { header: 'Suma tickets', key: 'ts', width: 15 }, { header: 'Diferencia', key: 'dif', width: 13 },
+  ];
+  for (const t of turnos)
+    ws.addRow({
+      fecha: fechaCorta(t.fecha), sucursal: t.sucursal, dir: t.direccion, loc: t.localidad, caja: t.numero ?? '', cajero: t.cajero,
+      pres: hora(t.presente_at), ap: hora(t.apertura_at), ini: t.monto_inicial, hc: hora(t.conteo_at), conteo: t.monto_conteo,
+      hci: hora(t.cierre_at), cierre: t.monto_cierre, rec: t.caja_id ? recaudado(t) : null, estado: estadoTurno(t, hoy).texto,
+      tn: t.caja_id ? t.tickets_n : null, ts: t.tickets_n ? t.tickets_suma : null, dif: diferencia(t),
+    });
+  const tk = wb.addWorksheet('Tickets');
+  tk.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Caja', key: 'caja', width: 7 }, { header: 'Cajero', key: 'cajero', width: 24 }, { header: 'Hora', key: 'hora', width: 8 }, { header: 'Monto', key: 'monto', width: 15 }, { header: 'Foto', key: 'foto', width: 7 }, { header: 'Anulado', key: 'anulado', width: 30 }];
+  const cargas = await q(`select g.*, t.fecha, u.nombre as cajero, c.numero, s.nombre as sucursal from cargas g join turnos t on t.id = g.turno_id
+    join usuarios u on u.id = t.usuario_id join sucursales s on s.id = t.sucursal_id left join cajas c on c.id = t.caja_id
+    where t.fecha between $1 and $2 order by t.fecha, s.nombre, c.numero, g.creado_at`, [desde, hasta]);
+  for (const g of cargas) tk.addRow({ fecha: fechaCorta(g.fecha), sucursal: g.sucursal, caja: g.numero, cajero: g.cajero, hora: hora(g.creado_at), monto: g.monto, foto: g.foto ? 'Sí' : 'No', anulado: g.anulada_at ? g.anulada_motivo : '' });
+  tk.getColumn('monto').numFmt = '#,##0.00';
+  const pr = wb.addWorksheet('Presentismo');
+  pr.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'cajero', width: 24 }, { header: 'Entrada', key: 'entrada', width: 10 }, { header: 'Salida', key: 'salida', width: 10 }];
+  const asist = new Map<string, any>();
+  for (const t of turnos) {
+    const k = `${t.fecha}|${t.sucursal_id}|${t.usuario_id}`;
+    const g = asist.get(k) ?? { fecha: fechaCorta(t.fecha), sucursal: t.sucursal, cajero: t.cajero, e: t.presente_at, s: t.cierre_at, abierto: false };
+    if (t.presente_at < g.e) g.e = t.presente_at;
+    if (!t.cierre_at) g.abierto = true; else if (!g.s || t.cierre_at > g.s) g.s = t.cierre_at;
+    asist.set(k, g);
+  }
+  for (const g of asist.values()) pr.addRow({ ...g, entrada: hora(g.e), salida: g.abierto ? '' : hora(g.s) });
+  const res = wb.addWorksheet('Resumen por sucursal');
+  res.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Dirección', key: 'dir', width: 24 }, { header: 'Localidad', key: 'loc', width: 18 }, { header: 'Turnos de caja', key: 'n', width: 15 }, { header: 'Recaudado', key: 'rec', width: 16 }];
+  const grupos = new Map<string, any>();
+  for (const t of turnos) {
+    const k = t.fecha + '|' + t.sucursal_id;
+    const g = grupos.get(k) ?? { fecha: fechaCorta(t.fecha), sucursal: t.sucursal, dir: t.direccion, loc: t.localidad, n: 0, rec: 0 };
+    if (t.caja_id) { g.n++; g.rec += recaudado(t); }
+    grupos.set(k, g);
+  }
+  for (const g of grupos.values()) res.addRow(g);
+  for (const h of [ws, tk, pr, res]) {
+    h.getRow(1).font = { bold: true };
+    h.views = [{ state: 'frozen', ySplit: 1 }];
+  }
+  for (const k of ['ini', 'conteo', 'cierre', 'rec', 'ts', 'dif']) ws.getColumn(k).numFmt = '#,##0.00';
+  res.getColumn('rec').numFmt = '#,##0.00';
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}

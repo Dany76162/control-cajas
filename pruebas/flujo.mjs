@@ -1,0 +1,221 @@
+// Prueba de punta a punta contra la app corriendo (BASE) y su base de datos (DATABASE_URL).
+import { createRequire } from 'node:module';
+import pg from 'pg';
+import ExcelJS from 'exceljs';
+import assert from 'node:assert/strict';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const BASE = process.env.BASE || 'http://localhost:3100';
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+const b = await chromium.launch();
+let n = 0;
+const ok = (m) => console.log(`  ✓ ${++n}. ${m}`);
+
+async function entrar(usuario, pass) {
+  const ctx = await b.newContext();
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/login');
+  await p.fill('#usuario', usuario);
+  await p.fill('#password', pass);
+  await p.click('button:has-text("Ingresar")');
+  return p;
+}
+const texto = (p) => p.locator('main').innerText();
+
+try {
+  // Acceso
+  let p = await (await b.newContext()).newPage();
+  await p.goto(BASE + '/central');
+  assert.match(p.url(), /\/login$/); ok('sin sesión, /central manda al ingreso');
+  p = await entrar('s1c1', 'incorrecta');
+  await p.waitForSelector('.err');
+  assert.match(await texto(p), /incorrectos/); ok('contraseña incorrecta: mensaje de error');
+
+  // Cajero A: día completo
+  const a = await entrar('s1c1', 'cajero1234');
+  await a.waitForURL(/\/caja$/); ok('el cajero entra a su pantalla');
+  await a.goto(BASE + '/central'); await a.waitForURL(/\/caja$/); ok('el cajero no puede ver el panel de la central');
+  await a.click('button:has-text("Marcar presente")');
+  await a.waitForSelector('#caja_id');
+  assert.match(await texto(a), /Marcado a las \d\d:\d\d en Sucursal 1/); ok('presente con hora y sucursal');
+  assert.equal(await a.inputValue('#monto-inicial'), '5000'); ok('el cambio inicial viene cargado con el valor configurado (5.000)');
+  await a.selectOption('#caja_id', { label: 'Caja 1' });
+  await a.fill('#monto-inicial', 'treinta mil'); await a.click('button:has-text("Abrir caja")');
+  await a.waitForSelector('.err'); ok('monto con letras: rechazado');
+  await a.selectOption('#caja_id', { label: 'Caja 1' });
+  await a.fill('#monto-inicial', '30.000'); await a.click('button:has-text("Abrir caja")');
+  await a.waitForSelector('#monto-conteo');
+  assert.match(await texto(a), /Caja 1 abierta a las \d\d:\d\d con \$\s30\.000/); ok('apertura de caja con cambio inicial');
+
+  // Cajero B no puede abrir la misma caja
+  const c = await entrar('s1c2', 'cajero1234');
+  await c.click('button:has-text("Marcar presente")');
+  await c.waitForSelector('#caja_id');
+  assert.equal(await c.locator('#caja_id option', { hasText: 'Caja 1 (abierta por Cajero 1-1)' }).evaluate((e) => e.disabled), true); ok('la caja ocupada aparece bloqueada para otro cajero');
+  const tb = (await db.query(`select t.id, t.sucursal_id from turnos t join usuarios u on u.id=t.usuario_id where u.usuario='s1c2'`)).rows[0];
+  const c1 = (await db.query(`select id from cajas where sucursal_id=$1 and numero=1`, [tb.sucursal_id])).rows[0].id;
+  await assert.rejects(db.query(`update turnos set caja_id=$1, apertura_at=now() where id=$2`, [c1, tb.id]), /turnos_caja_abierta/); ok('la base impide dos turnos abiertos en la misma caja');
+
+  await a.fill('#monto-conteo', '850.000,50'); await a.click('button:has-text("Cargar conteo")');
+  await a.waitForSelector('text=Cargado a las');
+  assert.match(await texto(a), /\$\s850\.000,50 contados/); ok('conteo del mediodía con centavos');
+  await a.fill('#monto-cierre', '100'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
+  await a.waitForSelector('text=no puede ser menor'); ok('cierre menor que el conteo: rechazado');
+  await a.fill('#monto-cierre', '1650000'); await a.click('button:has-text("Cerrar caja")');
+  await a.waitForSelector('text=Marcá la casilla'); ok('cierre sin confirmar: rechazado');
+  await a.fill('#monto-cierre', '1.650.000'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
+  await a.waitForSelector('text=Tus turnos cerrados de hoy');
+  assert.match(await texto(a), /caja 1: de \d\d:\d\d a \d\d:\d\d, \$\s1\.650\.000/); ok('cierre de caja con el total');
+
+  // Cambio de turno: B toma la caja 1
+  await c.reload();
+  await c.selectOption('#caja_id', { label: 'Caja 1' });
+  await c.fill('#monto-inicial', '20000'); await c.click('button:has-text("Abrir caja")');
+  await c.waitForSelector('#monto-conteo'); ok('cambio de turno: otro cajero abre la misma caja después del cierre');
+  // Tickets uno por uno, con foto, y anulación
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await c.fill('#ticket-monto', '100.000');
+  await c.waitForSelector('text=Vas a cargar');
+  await c.setInputFiles('#ticket-foto', { name: 'ticket.png', mimeType: 'image/png', buffer: png });
+  await c.click('button:has-text("Cargar ticket")');
+  await c.waitForSelector('text=Llevás 1 ticket por');
+  await c.waitForSelector('a:has-text("Ver foto")'); ok('ticket con foto cargado desde el formulario');
+  await c.fill('#ticket-monto', '2.000.000'); await c.click('button:has-text("Cargar ticket")');
+  await c.waitForSelector('text=Llevás 2 tickets por');
+  await c.fill('#ticket-monto', '200000'); await c.click('button:has-text("Cargar ticket")');
+  await c.waitForSelector('text=Llevás 3 tickets por');
+  assert.match((await c.locator('.total-turno').innerText()).replace(/\s+/g, ' '), /3 tickets cargados \$\s2\.300\.000/); ok('los tickets se van sumando');
+  const malo = c.locator('.tickets li', { hasText: '2.000.000' });
+  await malo.locator('summary').click();
+  await malo.locator('input[name=motivo]').fill('Puse un cero de más');
+  await malo.locator('button').click();
+  await c.waitForSelector('text=Anulado: Puse un cero de más');
+  assert.match((await c.locator('.total-turno').innerText()).replace(/\s+/g, ' '), /2 tickets cargados \$\s300\.000/); ok('ticket anulado: queda a la vista y sale de la suma');
+  await c.fill('#monto-conteo', '300000'); await c.click('button:has-text("Cargar conteo")');
+  await c.waitForSelector('text=Cargado a las');
+
+  // Presente y salida sin caja
+  const d = await entrar('s2c1', 'cajero1234');
+  await d.click('button:has-text("Marcar presente")');
+  await d.click('button:has-text("Registrar salida sin abrir caja")');
+  await d.waitForSelector('text=sin caja'); ok('presente y salida sin abrir caja');
+
+  // Turno viejo sin cerrar
+  await db.query(`insert into turnos (fecha, usuario_id, sucursal_id, caja_id, presente_at, apertura_at, monto_inicial)
+    select current_date - 2, u.id, u.sucursal_id, c.id, now() - interval '2 days', now() - interval '2 days', 10000
+    from usuarios u join cajas c on c.sucursal_id = u.sucursal_id and c.numero = 4 where u.usuario = 's3c4'`);
+  const v = await entrar('s3c4', 'cajero1234');
+  await v.waitForSelector('.aviso.crit'); assert.match(await texto(v), /quedó abierto desde el/); ok('el cajero ve el aviso de turno sin cerrar de otro día');
+
+  // Central
+  const m = await entrar('central', 'central1234');
+  await m.waitForURL(/\/central$/);
+  let t = await texto(m);
+  assert.match(t, /Recaudado hoy\s+\$\s1\.950\.000/); ok('la central ve el total: 1.650.000 cerrado + 300.000 en tickets');
+  assert.match(t, /Turnos sin cerrar de días anteriores/); ok('la central ve el aviso del turno sin cerrar');
+  const fila = (await m.locator('summary', { hasText: 'Sucursal 1' }).innerText()).replace(/\s+/g, ' ');
+  assert.match(fila, /Olavarría 400, Villa Celina 2 1 \/ 8 2 \$\s1\.950\.000/); ok('fila de la sucursal: presentes, cajas abiertas, tickets y recaudado');
+
+  // Excel
+  const hoy = (await db.query(`select (now() at time zone 'America/Argentina/Buenos_Aires')::date::text as h`)).rows[0].h;
+  const r = await m.context().request.get(`${BASE}/central/exportar?desde=${hoy}&hasta=${hoy}`);
+  assert.equal(r.status(), 200);
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await r.body());
+  const ws = wb.getWorksheet('Turnos');
+  assert.equal(ws.rowCount, 4);
+  assert.equal(ws.getRow(2).getCell(13).value, 1650000);
+  assert.equal(wb.getWorksheet('Resumen por sucursal').getRow(2).getCell(6).value, 1950000); assert.equal(wb.getWorksheet('Tickets').rowCount, 4); ok('Excel: 3 turnos del día, sus tickets y resumen por sucursal');
+  const sin = await (await b.newContext()).request.get(`${BASE}/central/exportar?desde=${hoy}&hasta=${hoy}`);
+  assert.equal(sin.status(), 401); ok('Excel sin sesión: no autorizado');
+
+  // Descarga del día: carpeta con Excel y fotos
+  const z = await m.context().request.get(`${BASE}/central/descargar?fecha=${hoy}`);
+  assert.equal(z.status(), 200);
+  const zb = await z.body();
+  assert.equal(zb.subarray(0, 2).toString(), 'PK');
+  const nombres = zb.toString('latin1');
+  assert.ok(nombres.includes(`Cajas ${hoy}/Resumen ${hoy}.xlsx`));
+  assert.match(nombres, /Fotos\/Sucursal 1\/Caja 1\/\d\d\.\d\d - \$100000 - ticket \d+\.jpg/); ok('descarga del día: Excel y fotos ordenadas por sucursal y caja');
+  assert.equal((await a.context().request.get(`${BASE}/central/descargar?fecha=${hoy}`)).status(), 401); ok('descarga del día: solo la central');
+
+  // Presentismo
+  await m.goto(BASE + '/central/presentismo');
+  t = (await texto(m)).replace(/\s+/g, ' ');
+  assert.match(t, /Marcaron presente 3 /); assert.match(t, /Sin marcar 45 /);
+  assert.match(t, /Cajero 1-1 \d\d:\d\d \d\d:\d\d Caja 1 Se retiró/);
+  assert.match(t, /Cajero 1-2 \d\d:\d\d — Caja 1 Trabajando/);
+  assert.match(t, /Cajero 2-1 \d\d:\d\d \d\d:\d\d — Se retiró/);
+  assert.match(t, /Cajero 1-3 — — — Sin marcar/); ok('presentismo: entrada, salida, caja y quién falta marcar');
+  await m.goto(BASE + '/central');
+
+  // Corrección
+  await m.locator('summary', { hasText: 'Sucursal 1' }).click();
+  await m.locator('details', { hasText: 'Sucursal 1' }).locator('tr', { hasText: 'Cajero 1-2' }).locator('a').click();
+  await m.waitForURL(/\/central\/turno\/\d+$/);
+  await m.fill('#monto_conteo', '310.000'); await m.fill('#motivo', 'Contó mal un fajo');
+  await m.click('button:has-text("Guardar corrección")');
+  await m.waitForSelector('text=Contó mal un fajo');
+  assert.match(await texto(m), /cambió Conteo del mediodía de \$\s300\.000 a \$\s310\.000/); ok('corrección de la central, con historial');
+  // Fotos: la central las ve, otro cajero no
+  const src = await m.locator('.tickets img').first().getAttribute('src');
+  const f1 = await m.context().request.get(BASE + src);
+  assert.equal(f1.status(), 200); assert.equal(f1.headers()['content-type'], 'image/jpeg'); ok('la central ve la foto del ticket');
+  assert.equal((await a.context().request.get(BASE + src)).status(), 404);
+  assert.equal((await (await b.newContext()).request.get(BASE + src)).status(), 401); ok('la foto no la puede ver otro cajero ni alguien sin sesión');
+
+  // En vivo: un ticket nuevo aparece solo en el panel
+  await m.goto(BASE + '/central');
+  await c.fill('#ticket-monto', '10000'); await c.click('button:has-text("Cargar ticket")');
+  await c.waitForSelector('text=Llevás 3 tickets por');
+  await m.waitForSelector('text=1.960.000', { timeout: 30000 }); ok('el panel de la central se actualiza solo con el ticket nuevo');
+
+  // Cierre que no coincide con los tickets
+  await c.fill('#monto-cierre', '320000'); await c.check('#confirmo'); await c.click('button:has-text("Cerrar caja")');
+  await c.waitForSelector('text=no coincide con la suma de tus tickets'); ok('cierre distinto a la suma de tickets: pide revisar');
+  await c.fill('#monto-cierre', '320000'); await c.check('#confirmo'); await c.check('#con_diferencia'); await c.click('button:has-text("Cerrar caja")');
+  await c.waitForSelector('text=Tus turnos cerrados de hoy');
+  await m.goto(BASE + '/central');
+  assert.match(await texto(m), /Cerrado con diferencia/); ok('la central ve el turno cerrado con diferencia');
+
+  // Cierre desde la central del turno viejo
+  await m.click('text=Revisar y cerrar');
+  await m.fill('#monto_cierre', '500000'); await m.fill('#motivo', 'Se olvidó de cerrar');
+  await m.click('button:has-text("Guardar corrección")');
+  await m.waitForSelector('.okmsg');
+  await m.goto(BASE + '/central');
+  assert.doesNotMatch(await texto(m), /Turnos sin cerrar de días anteriores/); ok('la central cierra un turno olvidado');
+
+  // Administración
+  await m.goto(BASE + '/central/admin');
+  await m.fill('#cfg-inicial', '8.000'); await m.click('button:has-text("Guardar configuración")');
+  await m.waitForSelector('text=Configuración guardada');
+  assert.equal((await db.query(`select valor from config where clave='monto_inicial'`)).rows[0].valor, '8000'); ok('la central cambia el cambio inicial');
+  await m.click('summary:has-text("Agregar sucursal")');
+  await m.fill('#sn-nueva', 'Sucursal 7'); await m.fill('#sd-nueva', 'Av. Mosconi 900'); await m.fill('#sl-nueva', 'Ciudad Evita'); await m.fill('#sc-nueva', '3');
+  await m.click('button:has-text("Crear sucursal")');
+  await m.waitForSelector('summary:has-text("Sucursal 7")');
+  assert.match(await texto(m), /Sucursal 7 · Av\. Mosconi 900, Ciudad Evita · 3 cajas/); ok('alta de sucursal con sus cajas');
+  await m.click('summary:has-text("Agregar usuario")');
+  await m.fill('#un-nuevo', 'Laura Paz'); await m.fill('#uu-nuevo', 'lpaz'); await m.fill('#up-nuevo', 'clave-larga-1');
+  await m.selectOption('#us-nuevo', { label: 'Sucursal 7' });
+  await m.click('button:has-text("Crear usuario")');
+  await m.waitForSelector('summary:has-text("Laura Paz")');
+  const l = await entrar('lpaz', 'clave-larga-1');
+  await l.waitForURL(/\/caja$/);
+  assert.equal(await l.locator('#sucursal_id').inputValue(), String((await db.query(`select id from sucursales where nombre='Sucursal 7'`)).rows[0].id)); ok('alta de usuario: entra y tiene su sucursal preseleccionada');
+
+  // Baja de usuario corta la sesión
+  await m.locator('details.item', { hasText: 'Laura Paz' }).locator('summary').click();
+  await m.locator('details.item', { hasText: 'Laura Paz' }).locator('input[name=activo]').uncheck();
+  await m.locator('details.item', { hasText: 'Laura Paz' }).locator('button').click();
+  await m.waitForSelector('text=Dado de baja');
+  await l.goto(BASE + '/caja'); await l.waitForURL(/\/login$/); ok('usuario dado de baja: pierde el acceso');
+
+  // Salir
+  await m.click('button:has-text("Salir")'); await m.waitForURL(/\/login$/);
+  await m.goto(BASE + '/central'); await m.waitForURL(/\/login$/); ok('salir cierra la sesión');
+  console.log(`\nFlujo completo: ${n} verificaciones OK`);
+} finally {
+  await b.close(); await db.end();
+}

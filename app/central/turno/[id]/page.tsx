@@ -1,0 +1,90 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { exigir } from '@/lib/auth';
+import { q, TICKETS_SQL } from '@/lib/db';
+import { hora, hoyAR, fechaCorta } from '@/lib/fecha';
+import { formatMonto } from '@/lib/monto';
+import { estadoTurno, diferencia, type Turno } from '@/lib/estado';
+import { FormAccion } from '@/componentes/FormAccion';
+import { corregirTurno, anularTicket } from '../../../acciones';
+
+const NOMBRES: Record<string, string> = { monto_inicial: 'Cambio inicial', monto_conteo: 'Conteo del mediodía', monto_cierre: 'Total de cierre' };
+
+export default async function TurnoDetalle({ params }: { params: Promise<{ id: string }> }) {
+  await exigir('central');
+  const id = Number((await params).id);
+  if (!Number.isInteger(id)) notFound();
+  const [t] = await q<Turno & { sucursal: string; direccion: string }>(
+    `select t.*, ${TICKETS_SQL}, u.nombre as cajero, c.numero, s.nombre as sucursal, s.direccion from turnos t join usuarios u on u.id = t.usuario_id
+     join sucursales s on s.id = t.sucursal_id left join cajas c on c.id = t.caja_id where t.id = $1`, [id]);
+  if (!t) notFound();
+  const corr = await q(`select c.*, u.nombre as quien from correcciones c join usuarios u on u.id = c.usuario_id where turno_id = $1 order by c.creado_at desc`, [id]);
+  const cargas = await q(`select g.*, u.nombre as anulo from cargas g left join usuarios u on u.id = g.anulada_por where turno_id = $1 order by g.creado_at desc`, [id]);
+  const e = estadoTurno(t, hoyAR());
+  const dif = diferencia(t);
+  return (
+    <div className="col angosto-m">
+      <p><Link href={`/central?fecha=${t.fecha}`}>← Volver al panel del {fechaCorta(t.fecha)}</Link></p>
+      <div>
+        <h1>{t.sucursal}{t.numero ? `, caja ${t.numero}` : ''}</h1>
+        <p className="sub">{t.cajero} · {fechaCorta(t.fecha)} · <span className={`pill ${e.tono}`}>{e.texto}</span></p>
+      </div>
+      <section className="panel">
+        <dl className="datos">
+          <dt>Presente</dt><dd>{hora(t.presente_at)}</dd>
+          <dt>Apertura</dt><dd>{t.apertura_at ? `${hora(t.apertura_at)} · cambio inicial ${formatMonto(t.monto_inicial)}` : '—'}</dd>
+          <dt>Conteo del mediodía</dt><dd>{t.conteo_at ? `${hora(t.conteo_at)} · ${formatMonto(t.monto_conteo)}` : '—'}</dd>
+          <dt>Cierre</dt><dd>{t.cierre_at ? `${hora(t.cierre_at)}${t.caja_id ? ` · ${formatMonto(t.monto_cierre)}` : ''}` : '—'}</dd>
+          <dt>Tickets</dt><dd>{t.tickets_n ? `${t.tickets_n} · suma ${formatMonto(t.tickets_suma)}` : 'Ninguno'}</dd>
+          {dif !== null && dif !== 0 && <><dt>Diferencia</dt><dd className="err">El cajero declaró {formatMonto(Math.abs(dif))} {dif > 0 ? 'más' : 'menos'} que la suma de tickets</dd></>}
+        </dl>
+      </section>
+      {cargas.length > 0 && (
+        <section className="panel">
+          <h2 className="ph" style={{ borderBottom: 0 }}>Tickets cargados</h2>
+          <ul className="tickets">
+            {cargas.map((g) => (
+              <li key={g.id} className={g.anulada_at ? 'anulado' : ''}>
+                {g.foto ? <a href={`/fotos/${g.id}`} target="_blank"><img src={`/fotos/${g.id}`} alt={`Foto del ticket de ${formatMonto(g.monto)}`} loading="lazy" /></a> : <span className="tenue">Sin foto</span>}
+                <span className="t">{hora(g.creado_at)}</span>
+                <span className="m">{formatMonto(g.monto)}</span>
+                {g.anulada_at
+                  ? <span className="pill idle fin">Anulado por {g.anulo}: {g.anulada_motivo}</span>
+                  : <details>
+                      <summary>Anular este ticket</summary>
+                      <FormAccion accion={anularTicket} boton="Anular ticket" secundario>
+                        <input type="hidden" name="carga_id" value={g.id} />
+                        <label htmlFor={`mot${g.id}`}>Motivo<input id={`mot${g.id}`} name="motivo" required minLength={5} /></label>
+                      </FormAccion>
+                    </details>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {t.caja_id && (
+        <section className="panel">
+          <h2 className="ph">{t.cierre_at ? 'Corregir montos' : 'Corregir montos o cerrar el turno'}</h2>
+          <div className="pad">
+            <FormAccion accion={corregirTurno} boton="Guardar corrección">
+              <input type="hidden" name="turno_id" value={t.id} />
+              <p className="ayuda">Completá solo lo que quieras cambiar. {!t.cierre_at && 'Si cargás el total de cierre, el turno queda cerrado con la hora actual. '}Cada cambio queda registrado con tu usuario.</p>
+              <label htmlFor="monto_inicial">Cambio inicial ($)<input id="monto_inicial" name="monto_inicial" inputMode="decimal" autoComplete="off" placeholder={formatMonto(t.monto_inicial)} /></label>
+              <label htmlFor="monto_conteo">Conteo del mediodía ($)<input id="monto_conteo" name="monto_conteo" inputMode="decimal" autoComplete="off" placeholder={formatMonto(t.monto_conteo)} /></label>
+              <label htmlFor="monto_cierre">Total de cierre ($)<input id="monto_cierre" name="monto_cierre" inputMode="decimal" autoComplete="off" placeholder={formatMonto(t.monto_cierre)} /></label>
+              <label htmlFor="motivo">Motivo<input id="motivo" name="motivo" required minLength={5} placeholder="Ej.: el cajero cargó un cero de más" /></label>
+            </FormAccion>
+          </div>
+        </section>
+      )}
+      <section className="panel">
+        <h2 className="ph">Historial de correcciones</h2>
+        {corr.length === 0 ? <p className="vacio">Este turno no tiene correcciones.</p> : (
+          <ul className="lista">
+            {corr.map((c) => <li key={c.id}>{fechaCorta(hoyAR(c.creado_at))} {hora(c.creado_at)} · {c.quien} cambió {NOMBRES[c.campo]} de {formatMonto(c.anterior)} a <b>{formatMonto(c.nuevo)}</b>. Motivo: {c.motivo}</li>)}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,73 @@
+create table if not exists sucursales (
+  id serial primary key,
+  nombre text not null,
+  direccion text not null,
+  localidad text not null,
+  activa boolean not null default true
+);
+create table if not exists cajas (
+  id serial primary key,
+  sucursal_id int not null references sucursales(id),
+  numero int not null,
+  activa boolean not null default true,
+  unique (sucursal_id, numero)
+);
+create table if not exists usuarios (
+  id serial primary key,
+  nombre text not null,
+  usuario text not null unique,
+  password_hash text not null,
+  rol text not null check (rol in ('cajero','central')),
+  sucursal_id int references sucursales(id),
+  activo boolean not null default true,
+  creado_at timestamptz not null default now()
+);
+create table if not exists sesiones (
+  token_hash text primary key,
+  usuario_id int not null references usuarios(id) on delete cascade,
+  expira_at timestamptz not null
+);
+-- Un turno es un cajero en una caja: presente, apertura, conteo del mediodía y cierre.
+-- Sin caja_id es solo presentismo. Está abierto mientras cierre_at sea null.
+create table if not exists turnos (
+  id serial primary key,
+  fecha date not null,
+  usuario_id int not null references usuarios(id),
+  sucursal_id int not null references sucursales(id),
+  caja_id int references cajas(id),
+  presente_at timestamptz not null default now(),
+  apertura_at timestamptz,
+  monto_inicial numeric(14,2) check (monto_inicial >= 0),
+  conteo_at timestamptz,
+  monto_conteo numeric(14,2) check (monto_conteo >= 0),
+  cierre_at timestamptz,
+  monto_cierre numeric(14,2) check (monto_cierre >= 0)
+);
+create index if not exists turnos_fecha on turnos(fecha);
+-- Una caja no puede tener dos turnos abiertos, ni un cajero dos turnos abiertos.
+create unique index if not exists turnos_caja_abierta on turnos(caja_id) where cierre_at is null and caja_id is not null;
+create unique index if not exists turnos_usuario_abierto on turnos(usuario_id) where cierre_at is null;
+create table if not exists correcciones (
+  id serial primary key,
+  turno_id int not null references turnos(id),
+  usuario_id int not null references usuarios(id),
+  campo text not null,
+  anterior numeric(14,2),
+  nuevo numeric(14,2),
+  motivo text not null,
+  creado_at timestamptz not null default now()
+);
+-- Tickets que el cajero carga uno por uno durante el turno. No se editan: se anulan con motivo.
+create table if not exists cargas (
+  id serial primary key,
+  turno_id int not null references turnos(id),
+  monto numeric(14,2) not null check (monto > 0),
+  foto text,
+  creado_at timestamptz not null default now(),
+  anulada_at timestamptz,
+  anulada_motivo text,
+  anulada_por int references usuarios(id)
+);
+create index if not exists cargas_turno on cargas(turno_id);
+create table if not exists config (clave text primary key, valor text not null);
+insert into config (clave, valor) values ('monto_inicial', '5000'), ('foto_obligatoria', '0') on conflict do nothing;

@@ -1,0 +1,81 @@
+import { exigir } from '@/lib/auth';
+import { q, getConfig } from '@/lib/db';
+import { FormAccion } from '@/componentes/FormAccion';
+import { guardarSucursal, guardarUsuario, guardarConfig } from '../../acciones';
+
+export default async function Admin() {
+  await exigir('central');
+  const sucs = await q(`select s.*, (select count(*)::int from cajas c where c.sucursal_id = s.id and c.activa) as cajas from sucursales s order by activa desc, nombre`);
+  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.activo, s.nombre as sucursal from usuarios u left join sucursales s on s.id = u.sucursal_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
+  const cfg = await getConfig();
+  const opciones = sucs.filter((s) => s.activa).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>);
+  return (
+    <div className="col">
+      <h1>Administración</h1>
+      <section className="panel">
+        <h2 className="ph">Configuración</h2>
+        <div className="pad">
+          <FormAccion accion={guardarConfig} boton="Guardar configuración" clase="form rejilla">
+            <label htmlFor="cfg-inicial">Cambio inicial con el que abre cada caja ($)<input id="cfg-inicial" name="monto_inicial" inputMode="decimal" defaultValue={String(cfg.monto_inicial)} required /></label>
+            <label htmlFor="cfg-foto" className="check"><input id="cfg-foto" name="foto_obligatoria" type="checkbox" defaultChecked={cfg.foto_obligatoria} /> Exigir foto en cada ticket</label>
+          </FormAccion>
+        </div>
+      </section>
+      <section className="panel">
+        <h2 className="ph">Sucursales</h2>
+        <div className="pad col">
+          {sucs.map((s) => (
+            <details key={s.id} className="item">
+              <summary><b>{s.nombre}</b> · {s.direccion}, {s.localidad} · {s.cajas} cajas {!s.activa && <span className="pill idle">Dada de baja</span>}</summary>
+              <FormAccion accion={guardarSucursal} boton="Guardar" clase="form rejilla">
+                <input type="hidden" name="id" value={s.id} />
+                <label htmlFor={`sn${s.id}`}>Nombre<input id={`sn${s.id}`} name="nombre" defaultValue={s.nombre} required /></label>
+                <label htmlFor={`sd${s.id}`}>Calle y número<input id={`sd${s.id}`} name="direccion" defaultValue={s.direccion} required /></label>
+                <label htmlFor={`sl${s.id}`}>Localidad<input id={`sl${s.id}`} name="localidad" defaultValue={s.localidad} required /></label>
+                <label htmlFor={`sc${s.id}`}>Cantidad de cajas<input id={`sc${s.id}`} name="cajas" type="number" min={1} max={50} defaultValue={s.cajas || 1} required /></label>
+                <label htmlFor={`sa${s.id}`} className="check"><input id={`sa${s.id}`} name="activa" type="checkbox" defaultChecked={s.activa} /> Activa</label>
+              </FormAccion>
+            </details>
+          ))}
+          <details className="item" open={sucs.length === 0}>
+            <summary><b>Agregar sucursal</b></summary>
+            <FormAccion accion={guardarSucursal} boton="Crear sucursal" clase="form rejilla">
+              <label htmlFor="sn-nueva">Nombre<input id="sn-nueva" name="nombre" placeholder="Sucursal 7" required /></label>
+              <label htmlFor="sd-nueva">Calle y número<input id="sd-nueva" name="direccion" placeholder="Olavarría 400" required /></label>
+              <label htmlFor="sl-nueva">Localidad<input id="sl-nueva" name="localidad" placeholder="Villa Celina" required /></label>
+              <label htmlFor="sc-nueva">Cantidad de cajas<input id="sc-nueva" name="cajas" type="number" min={1} max={50} defaultValue={8} required /></label>
+            </FormAccion>
+          </details>
+        </div>
+      </section>
+      <section className="panel">
+        <h2 className="ph">Usuarios</h2>
+        <div className="pad col">
+          {usuarios.map((u) => (
+            <details key={u.id} className="item">
+              <summary><b>{u.nombre}</b> · {u.usuario} · {u.rol === 'central' ? 'Central' : `Cajero, ${u.sucursal ?? 'sin sucursal'}`} {!u.activo && <span className="pill idle">Dado de baja</span>}</summary>
+              <FormAccion accion={guardarUsuario} boton="Guardar" clase="form rejilla">
+                <input type="hidden" name="id" value={u.id} />
+                <label htmlFor={`un${u.id}`}>Nombre y apellido<input id={`un${u.id}`} name="nombre" defaultValue={u.nombre} required /></label>
+                <label htmlFor={`ur${u.id}`}>Rol<select id={`ur${u.id}`} name="rol" defaultValue={u.rol}><option value="cajero">Cajero</option><option value="central">Central</option></select></label>
+                <label htmlFor={`us${u.id}`}>Sucursal habitual<select id={`us${u.id}`} name="sucursal_id" defaultValue={u.sucursal_id ?? ''}><option value="">Ninguna</option>{opciones}</select></label>
+                <label htmlFor={`up${u.id}`}>Contraseña nueva (opcional)<input id={`up${u.id}`} name="password" type="password" autoComplete="new-password" minLength={8} /></label>
+                <label htmlFor={`ua${u.id}`} className="check"><input id={`ua${u.id}`} name="activo" type="checkbox" defaultChecked={u.activo} /> Activo</label>
+              </FormAccion>
+            </details>
+          ))}
+          <details className="item">
+            <summary><b>Agregar usuario</b></summary>
+            <FormAccion accion={guardarUsuario} boton="Crear usuario" clase="form rejilla">
+              <label htmlFor="un-nuevo">Nombre y apellido<input id="un-nuevo" name="nombre" required /></label>
+              <label htmlFor="uu-nuevo">Usuario para ingresar<input id="uu-nuevo" name="usuario" autoCapitalize="none" autoComplete="off" required /></label>
+              <label htmlFor="up-nuevo">Contraseña<input id="up-nuevo" name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
+              <label htmlFor="ur-nuevo">Rol<select id="ur-nuevo" name="rol" defaultValue="cajero"><option value="cajero">Cajero</option><option value="central">Central</option></select></label>
+              <label htmlFor="us-nuevo">Sucursal habitual<select id="us-nuevo" name="sucursal_id" defaultValue=""><option value="">Ninguna</option>{opciones}</select></label>
+            </FormAccion>
+          </details>
+        </div>
+      </section>
+    </div>
+  );
+}

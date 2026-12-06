@@ -1,0 +1,87 @@
+import { exigir } from '@/lib/auth';
+import { q } from '@/lib/db';
+import { hora, hoyAR, fechaLarga, esFecha } from '@/lib/fecha';
+import { Actualizar } from '@/componentes/Actualizar';
+
+type Fila = { usuario_id: number; nombre: string; entrada: Date; salida: Date | null; abierto: boolean; cajas: string[]; habitual: string | null };
+
+export default async function Presentismo({ searchParams }: { searchParams: Promise<{ fecha?: string }> }) {
+  await exigir('central');
+  const hoy = hoyAR(), ahora = new Date();
+  const sp = await searchParams;
+  const fecha = esFecha(sp.fecha) && sp.fecha <= hoy ? sp.fecha : hoy;
+  const esHoy = fecha === hoy;
+  const [sucs, turnos, cajeros] = await Promise.all([
+    q(`select * from sucursales s where activa or exists (select 1 from turnos t where t.sucursal_id = s.id and t.fecha = $1) order by nombre`, [fecha]),
+    q(`select t.usuario_id, t.sucursal_id, t.presente_at, t.cierre_at, c.numero, u.nombre, u.sucursal_id as habitual_id, h.nombre as habitual
+       from turnos t join usuarios u on u.id = t.usuario_id left join cajas c on c.id = t.caja_id left join sucursales h on h.id = u.sucursal_id
+       where t.fecha = $1 order by t.presente_at`, [fecha]),
+    q(`select id, nombre, sucursal_id from usuarios where rol = 'cajero' and activo and sucursal_id is not null order by nombre`),
+  ]);
+  const vinieron = new Map<number, string[]>(); // usuario -> sucursales donde marcó
+  const porSuc = new Map<number, Map<number, Fila>>();
+  for (const t of turnos) {
+    const m = porSuc.get(t.sucursal_id) ?? new Map<number, Fila>();
+    const f: Fila = m.get(t.usuario_id) ?? { usuario_id: t.usuario_id, nombre: t.nombre, entrada: t.presente_at, salida: null, abierto: false, cajas: [], habitual: t.habitual_id !== t.sucursal_id ? t.habitual : null };
+    if (!t.cierre_at) f.abierto = true; else if (!f.salida || t.cierre_at > f.salida) f.salida = t.cierre_at;
+    if (t.numero && !f.cajas.includes(`Caja ${t.numero}`)) f.cajas.push(`Caja ${t.numero}`);
+    m.set(t.usuario_id, f);
+    porSuc.set(t.sucursal_id, m);
+    const nombreSuc: string = sucs.find((s) => s.id === t.sucursal_id)?.nombre ?? '';
+    vinieron.set(t.usuario_id, [...new Set<string>([...(vinieron.get(t.usuario_id) ?? []), nombreSuc])]);
+  }
+  const totalPresentes = vinieron.size;
+  const sinMarcar = cajeros.filter((c) => !vinieron.has(c.id));
+
+  return (
+    <div className="col">
+      {esHoy && <Actualizar segundos={30} />}
+      <div className="fila-titulo">
+        <div>
+          <h1>Presentismo</h1>
+          <p className="sub">{fechaLarga(fecha)}{esHoy ? ` · se actualiza solo · última vez ${hora(ahora)}` : ''}</p>
+        </div>
+        <form method="get" className="en-linea">
+          <label htmlFor="fecha">Ver otro día<input id="fecha" type="date" name="fecha" defaultValue={fecha} max={hoy} /></label>
+          <button className="btn sec">Ver</button>
+        </form>
+      </div>
+      <div className="tiles">
+        <div className="tile main"><div className="k">Marcaron presente</div><div className="v">{totalPresentes}</div><div className="nota">Empleados con presente en el día</div></div>
+        <div className="tile"><div className="k">Sin marcar</div><div className={`v ${sinMarcar.length ? 'crit' : 'ok'}`}>{sinMarcar.length}</div><div className="nota">Cajeros activos que no marcaron en ninguna sucursal</div></div>
+      </div>
+      {sucs.map((s) => {
+        const filas = [...(porSuc.get(s.id)?.values() ?? [])];
+        const faltan = sinMarcar.filter((c) => c.sucursal_id === s.id);
+        const enOtra = cajeros.filter((c) => c.sucursal_id === s.id && vinieron.has(c.id) && !porSuc.get(s.id)?.has(c.id));
+        return (
+          <section className="panel" key={s.id}>
+            <h2 className="ph">{s.nombre} <span className="tenue" style={{ fontWeight: 400 }}>· {s.direccion}, {s.localidad} · {filas.length} presente{filas.length === 1 ? '' : 's'}{faltan.length ? `, ${faltan.length} sin marcar` : ''}</span></h2>
+            {filas.length + faltan.length + enOtra.length === 0 ? <p className="vacio">Sin empleados asignados ni presentes.</p> : (
+              <div className="scroll">
+                <table className="asist">
+                  <thead><tr><th>Empleado</th><th>Entrada</th><th>Salida</th><th>Caja</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    {filas.map((f) => (
+                      <tr key={f.usuario_id}>
+                        <td>{f.nombre}{f.habitual && <span className="tenue"> · habitual de {f.habitual}</span>}</td>
+                        <td>{hora(f.entrada)}</td><td>{f.abierto ? '—' : hora(f.salida)}</td><td>{f.cajas.join(', ') || '—'}</td>
+                        <td><span className={`pill ${f.abierto ? 'ok' : 'idle'}`}>{f.abierto ? 'Trabajando' : 'Se retiró'}</span></td>
+                      </tr>
+                    ))}
+                    {faltan.map((c) => (
+                      <tr key={c.id}><td>{c.nombre}</td><td>—</td><td>—</td><td>—</td><td><span className={`pill ${esHoy ? 'warn' : 'crit'}`}>{esHoy ? 'Sin marcar' : 'No marcó'}</span></td></tr>
+                    ))}
+                    {enOtra.map((c) => (
+                      <tr key={c.id}><td>{c.nombre}</td><td>—</td><td>—</td><td>—</td><td><span className="pill idle">Marcó en {vinieron.get(c.id)!.join(', ')}</span></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
