@@ -73,3 +73,11 @@ create table if not exists config (clave text primary key, valor text not null);
 insert into config (clave, valor) values ('monto_inicial', '5000'), ('foto_obligatoria', '0') on conflict do nothing;
 -- Caja asignada a cada cajero: al ingresar ya queda identificada, sin elegirla.
 alter table usuarios add column if not exists caja_id int references cajas(id);
+-- Acceso por WhatsApp: teléfono del usuario y enlaces de un solo uso para elegir la contraseña.
+alter table usuarios add column if not exists telefono text;
+create table if not exists invitaciones (
+  token_hash text primary key,
+  usuario_id int not null references usuarios(id) on delete cascade,
+  expira_at timestamptz not null,
+  usada_at timestamptz
+);

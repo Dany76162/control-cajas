@@ -199,18 +199,33 @@ try {
   await m.waitForSelector('summary:has-text("Sucursal 7")');
   assert.match(await texto(m), /Sucursal 7 · Av\. Mosconi 900, Ciudad Evita · 3 cajas/); ok('alta de sucursal con sus cajas');
   await m.click('summary:has-text("Agregar usuario")');
-  await m.fill('#un-nuevo', 'Laura Paz'); await m.fill('#uu-nuevo', 'lpaz'); await m.fill('#up-nuevo', 'clave-larga-1');
+  await m.fill('#un-nuevo', 'Laura Paz'); await m.fill('#uu-nuevo', 'lpaz'); await m.fill('#ut-nuevo', '011 5555-1234');
   await m.selectOption('#us-nuevo', { label: 'Sucursal 7' });
   await m.click('button:has-text("Crear usuario")');
   await m.waitForSelector('summary:has-text("Laura Paz")');
-  const l = await entrar('lpaz', 'clave-larga-1');
-  await l.waitForURL(/\/caja$/);
+  // Acceso por WhatsApp: enlace de un solo uso para elegir la contraseña
+  const item = m.locator('details.item', { hasText: 'Laura Paz' });
+  await item.locator('summary').click();
+  await item.locator('button:has-text("Mandar acceso por WhatsApp")').click();
+  const wa = await item.locator('a:has-text("Abrir WhatsApp")').getAttribute('href');
+  assert.match(wa, /^https:\/\/wa\.me\/5491155551234\?text=/);
+  const mensaje = decodeURIComponent(wa.split('text=')[1]);
+  assert.match(mensaje, /Hola Laura Paz/); assert.match(mensaje, /Tu usuario es: lpaz/); ok('WhatsApp: enlace al celular del usuario con el mensaje armado');
+  const enlace = mensaje.match(/https?:\/\/\S+\/acceso\/[0-9a-f]+/)[0].replace(/^https?:\/\/[^/]+/, BASE);
+  const l = await (await b.newContext()).newPage();
+  await l.goto(enlace);
+  await l.fill('#password', 'clave-larga-1'); await l.fill('#password2', 'otra-distinta-1'); await l.click('button:has-text("Guardar e ingresar")');
+  await l.waitForSelector('text=no coinciden');
+  await l.fill('#password', 'clave-larga-1'); await l.fill('#password2', 'clave-larga-1'); await l.click('button:has-text("Guardar e ingresar")');
+  await l.waitForURL(/\/caja$/); ok('el empleado abre el enlace, elige su contraseña y entra');
+  const otra = await (await b.newContext()).newPage();
+  await otra.goto(enlace); await otra.waitForSelector('text=Enlace vencido'); ok('el enlace no sirve por segunda vez');
+  await (await entrar('lpaz', 'clave-larga-1')).waitForURL(/\/caja$/); ok('después ingresa normalmente con su usuario y contraseña');
   assert.equal(await l.locator('#sucursal_id').inputValue(), String((await db.query(`select id from sucursales where nombre='Sucursal 7'`)).rows[0].id)); ok('alta de usuario: entra y tiene su sucursal preseleccionada');
 
   // Baja de usuario corta la sesión
-  await m.locator('details.item', { hasText: 'Laura Paz' }).locator('summary').click();
   await m.locator('details.item', { hasText: 'Laura Paz' }).locator('input[name=activo]').uncheck();
-  await m.locator('details.item', { hasText: 'Laura Paz' }).locator('button').click();
+  await m.locator('details.item', { hasText: 'Laura Paz' }).locator('button:has-text("Guardar")').click();
   await m.waitForSelector('text=Dado de baja');
   await l.goto(BASE + '/caja'); await l.waitForURL(/\/login$/); ok('usuario dado de baja: pierde el acceso');
 

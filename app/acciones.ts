@@ -2,6 +2,9 @@
 
 import bcrypt from 'bcryptjs';
 import { redirect } from 'next/navigation';
+import { headers } from 'next/headers';
+import { createHash } from 'crypto';
+import { normalizarTelefono } from '@/lib/telefono';
 import { revalidatePath } from 'next/cache';
 import { randomBytes } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
@@ -263,6 +266,8 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
   if (!yo) return SIN_PERMISO;
   const id = num(f, 'id'), nombre = txt(f, 'nombre'), usuario = txt(f, 'usuario').toLowerCase(), pass = String(f.get('password') ?? '');
   const rol = txt(f, 'rol'), caja = rol === 'cajero' ? num(f, 'caja_id') : null;
+  const telRaw = txt(f, 'telefono'), telefono = telRaw ? normalizarTelefono(telRaw) : null;
+  if (telRaw && !telefono) return { error: 'No se entiende el celular. Escribilo con código de área, sin 0 y sin 15. Por ejemplo: 11 5555-1234.' };
   let suc = num(f, 'sucursal_id');
   if (caja) {
     const [c] = await q(`select sucursal_id from cajas where id = $1 and activa`, [caja]);
@@ -277,19 +282,56 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
     if (id) {
       const activo = f.get('activo') === 'on';
       if (id === yo.id && (!activo || rol !== 'central')) return { error: 'No podés darte de baja ni sacarte el rol de central a vos mismo.' };
-      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja]);
+      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6, telefono=$7 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja, telefono]);
       if (pass) await q(`update usuarios set password_hash=$2 where id=$1`, [id, await bcrypt.hash(pass, 10)]);
       if (!activo || pass) await q(`delete from sesiones where usuario_id = $1 and usuario_id <> $2`, [id, yo.id]);
       listo();
       return { ok: 'Usuario guardado.' };
     }
     if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'El usuario lleva de 3 a 30 letras o números, sin espacios.' };
-    if (!pass) return { error: 'Escribí una contraseña de 8 caracteres o más.' };
-    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id) values ($1,$2,$3,$4,$5,$6)`, [nombre, usuario, await bcrypt.hash(pass, 10), rol, rol === 'cajero' ? suc : null, caja]);
+    if (!pass && !telefono) return { error: 'Escribí una contraseña, o cargá el celular para mandarle el acceso por WhatsApp.' };
+    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id, telefono) values ($1,$2,$3,$4,$5,$6,$7)`, [nombre, usuario, await bcrypt.hash(pass || randomBytes(24).toString('hex'), 10), rol, rol === 'cajero' ? suc : null, caja, telefono]);
   } catch (e: any) {
     if (e.code === '23505') return { error: 'Ese nombre de usuario ya existe. Elegí otro.' };
     throw e;
   }
   listo();
   return { ok: `Usuario ${usuario} creado.` };
+}
+
+// ---------- Acceso por WhatsApp ----------
+const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+export type ResultadoAcceso = { error?: string; wa?: string; enlace?: string } | null;
+
+// Genera un enlace de un solo uso (48 horas) para que el usuario elija su contraseña,
+// y arma el mensaje de WhatsApp listo para enviar a su celular.
+export async function generarAcceso(_: ResultadoAcceso, f: FormData): Promise<ResultadoAcceso> {
+  if (!(await sesion('central'))) return { error: 'Tu sesión venció o no tenés permiso. Volvé a ingresar.' };
+  const id = num(f, 'usuario_id');
+  const [u] = await q(`select u.id, u.nombre, u.usuario, u.telefono, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u
+    left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id where u.id = $1`, [id]);
+  if (!u || !u.activo) return { error: 'Ese usuario no existe o está dado de baja.' };
+  if (!u.telefono) return { error: 'Cargale el celular a este usuario y guardá antes de mandar el acceso.' };
+  const token = randomBytes(24).toString('hex');
+  await q(`delete from invitaciones where usuario_id = $1`, [u.id]);
+  await q(`insert into invitaciones (token_hash, usuario_id, expira_at) values ($1, $2, now() + interval '48 hours')`, [hashToken(token), u.id]);
+  const h = await headers();
+  const base = process.env.URL_PUBLICA || `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('x-forwarded-host') ?? h.get('host')}`;
+  const enlace = `${base}/acceso/${token}`;
+  const donde = u.sucursal ? ` (${u.sucursal}${u.caja ? `, caja ${u.caja}` : ''})` : '';
+  const mensaje = `Hola ${u.nombre}. Ya tenés tu acceso a Control de cajas${donde}.\n\nEntrá a este enlace para elegir tu contraseña:\n${enlace}\n\nTu usuario es: ${u.usuario}\nEl enlace vence en 48 horas y sirve una sola vez.`;
+  return { wa: `https://wa.me/${u.telefono}?text=${encodeURIComponent(mensaje)}`, enlace };
+}
+
+export async function activarAcceso(_: Resultado, f: FormData): Promise<Resultado> {
+  const token = txt(f, 'token'), pass = String(f.get('password') ?? ''), otra = String(f.get('password2') ?? '');
+  if (pass.length < 8) return { error: 'La contraseña tiene que tener 8 caracteres o más.' };
+  if (pass !== otra) return { error: 'Las dos contraseñas no coinciden.' };
+  const [inv] = await q(`update invitaciones i set usada_at = now() from usuarios u
+    where i.token_hash = $1 and i.usada_at is null and i.expira_at > now() and u.id = i.usuario_id and u.activo returning u.id`, [hashToken(token)]);
+  if (!inv) return { error: 'El enlace venció o ya se usó. Pedile uno nuevo a la central.' };
+  await q(`update usuarios set password_hash = $2 where id = $1`, [inv.id, await bcrypt.hash(pass, 10)]);
+  await q(`delete from sesiones where usuario_id = $1`, [inv.id]);
+  await crearSesion(inv.id);
+  redirect('/');
 }
