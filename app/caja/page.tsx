@@ -1,6 +1,6 @@
 import { exigir } from '@/lib/auth';
 import { q, getConfig, TICKETS_SQL } from '@/lib/db';
-import { hora, hoyAR, fechaCorta, fechaLarga } from '@/lib/fecha';
+import { hora, hoyAR, fechaCorta, fechaLarga, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { recaudado, type Turno } from '@/lib/estado';
 import { FormAccion } from '@/componentes/FormAccion';
@@ -19,6 +19,10 @@ export default async function Caja() {
     `select t.*, ${TICKETS_SQL}, c.numero, s.nombre as sucursal from turnos t join sucursales s on s.id = t.sucursal_id left join cajas c on c.id = t.caja_id
      where t.usuario_id = $1 and t.fecha = $2 and t.cierre_at is not null order by t.presente_at`, [u.id, hoy]);
 
+  const [mia] = u.caja_id
+    ? await q(`select c.id, c.numero, c.sucursal_id, s.nombre as sucursal, s.direccion, s.localidad from cajas c join sucursales s on s.id = c.sucursal_id where c.id = $1 and c.activa and s.activa`, [u.caja_id])
+    : [];
+
   const paso = (n: number, titulo: string, hecho: boolean, actual: boolean, cuerpo: React.ReactNode) => (
     <li className={hecho ? 'hecho' : actual ? 'actual' : ''}>
       <span className="n">{hecho ? '✓' : n}</span>
@@ -35,7 +39,7 @@ export default async function Caja() {
           {paso(1, 'Presente', false, true,
             <FormAccion accion={marcarPresente} boton={cerrados.length ? 'Empezar otro turno' : 'Marcar presente'}>
               <label htmlFor="sucursal_id">Sucursal donde trabajás hoy
-                <select id="sucursal_id" name="sucursal_id" defaultValue={u.sucursal_id ?? ''} required>
+                <select id="sucursal_id" name="sucursal_id" defaultValue={mia?.sucursal_id ?? u.sucursal_id ?? ''} required>
                   <option value="" disabled>Elegí la sucursal</option>
                   {sucs.map((s) => <option key={s.id} value={s.id}>{s.nombre} · {s.direccion}, {s.localidad}</option>)}
                 </select>
@@ -54,19 +58,23 @@ export default async function Caja() {
       `select c.id, c.numero, u.nombre as ocupada from cajas c
        left join turnos o on o.caja_id = c.id and o.cierre_at is null left join usuarios u on u.id = o.usuario_id
        where c.sucursal_id = $1 and c.activa order by c.numero`, [t.sucursal_id]);
+    const fija = cajas.find((c) => c.id === u.caja_id);
     cuerpo = (
       <section className="panel">
         <ol className="pasos">
-          {paso(1, 'Presente', true, false, <p>Marcado a las {hora(t.presente_at)} en {t.sucursal}</p>)}
+          {paso(1, 'Presente', true, false, <p>Marcado el {diaHora(t.presente_at)} en {t.sucursal}</p>)}
           {paso(2, 'Apertura de caja', false, true,
             <>
-              <FormAccion accion={abrirCaja} boton="Abrir caja">
-                <label htmlFor="caja_id">Caja
-                  <select id="caja_id" name="caja_id" defaultValue="" required>
-                    <option value="" disabled>Elegí la caja</option>
-                    {cajas.map((c) => <option key={c.id} value={c.id} disabled={!!c.ocupada}>Caja {c.numero}{c.ocupada ? ` (abierta por ${c.ocupada})` : ''}</option>)}
-                  </select>
-                </label>
+              {fija && fija.ocupada && <p className="err" role="alert">Tu caja, la {fija.numero}, todavía está abierta por {fija.ocupada}. Pedile que cierre su turno o avisá a la central.</p>}
+              <FormAccion accion={abrirCaja} boton={fija ? `Abrir caja ${fija.numero}` : 'Abrir caja'}>
+                {fija
+                  ? <><input type="hidden" name="caja_id" value={fija.id} /><p className="tu-caja">Tu caja: <b>Caja {fija.numero}</b></p></>
+                  : <label htmlFor="caja_id">Caja
+                      <select id="caja_id" name="caja_id" defaultValue="" required>
+                        <option value="" disabled>Elegí la caja</option>
+                        {cajas.map((c) => <option key={c.id} value={c.id} disabled={!!c.ocupada}>Caja {c.numero}{c.ocupada ? ` (abierta por ${c.ocupada})` : ''}</option>)}
+                      </select>
+                    </label>}
                 <label htmlFor="monto-inicial">Cambio inicial en caja ($)<input id="monto-inicial" name="monto" inputMode="decimal" autoComplete="off" defaultValue={String(cfg.monto_inicial)} required /></label>
               </FormAccion>
               <FormAccion accion={registrarSalida} boton="Registrar salida sin abrir caja" secundario />
@@ -83,8 +91,8 @@ export default async function Caja() {
     cuerpo = (
       <section className="panel">
         <ol className="pasos">
-          {paso(1, 'Presente', true, false, <p>Marcado a las {hora(t.presente_at)} en {t.sucursal}</p>)}
-          {paso(2, 'Apertura de caja', true, false, <p>Caja {t.numero} abierta a las {hora(t.apertura_at)} con {formatMonto(t.monto_inicial)} de cambio inicial</p>)}
+          {paso(1, 'Presente', true, false, <p>Marcado el {diaHora(t.presente_at)} en {t.sucursal}</p>)}
+          {paso(2, 'Apertura de caja', true, false, <p>Caja {t.numero} abierta el {diaHora(t.apertura_at)} con {formatMonto(t.monto_inicial)} de cambio inicial</p>)}
           {paso(3, 'Tickets', false, true,
             <>
               <div className="total-turno"><span>{t.tickets_n} ticket{t.tickets_n === 1 ? '' : 's'} cargado{t.tickets_n === 1 ? '' : 's'}</span><b>{formatMonto(t.tickets_suma)}</b></div>
@@ -136,7 +144,7 @@ export default async function Caja() {
     <div className="col angosto-m">
       <div>
         <h1>{u.nombre}</h1>
-        <p className="sub">{fechaLarga(hoy)}{t ? ` · ${t.sucursal}, ${t.direccion}, ${t.localidad}` : ''}</p>
+        <p className="sub">{fechaLarga(hoy)}{t ? ` · ${t.sucursal}${t.numero ? `, caja ${t.numero}` : ''} · ${t.direccion}, ${t.localidad}` : mia ? ` · ${mia.sucursal}, caja ${mia.numero} · ${mia.direccion}, ${mia.localidad}` : ''}</p>
       </div>
       {t && t.fecha < hoy && <div className="aviso crit" role="alert">Este turno quedó abierto desde el {fechaCorta(t.fecha)}. Cerralo para poder empezar el de hoy.</div>}
       {cuerpo}

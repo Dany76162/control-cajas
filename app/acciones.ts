@@ -71,6 +71,11 @@ export async function abrirCaja(_: Resultado, f: FormData): Promise<Resultado> {
   const caja = num(f, 'caja_id'), monto = parseMonto(txt(f, 'monto'));
   if (!caja) return { error: 'Elegí la caja que vas a abrir.' };
   if (monto === null) return { error: MONTO_INVALIDO };
+  // Si el cajero tiene caja asignada en la sucursal donde marcó presente, solo puede abrir esa.
+  if (u.caja_id && caja !== u.caja_id) {
+    const [propia] = await q(`select 1 from cajas c join turnos t on t.sucursal_id = c.sucursal_id where c.id = $1 and c.activa and t.usuario_id = $2 and t.cierre_at is null`, [u.caja_id, u.id]);
+    if (propia) return { error: 'Tenés una caja asignada; no podés abrir otra. Si hoy te toca otra, avisá a la central.' };
+  }
   try {
     const r = await pool.query(
       `update turnos t set caja_id = c.id, apertura_at = now(), monto_inicial = $3
@@ -257,16 +262,22 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
   const yo = await sesion('central');
   if (!yo) return SIN_PERMISO;
   const id = num(f, 'id'), nombre = txt(f, 'nombre'), usuario = txt(f, 'usuario').toLowerCase(), pass = String(f.get('password') ?? '');
-  const rol = txt(f, 'rol'), suc = num(f, 'sucursal_id');
+  const rol = txt(f, 'rol'), caja = rol === 'cajero' ? num(f, 'caja_id') : null;
+  let suc = num(f, 'sucursal_id');
+  if (caja) {
+    const [c] = await q(`select sucursal_id from cajas where id = $1 and activa`, [caja]);
+    if (!c) return { error: 'Esa caja no existe o está dada de baja.' };
+    suc = c.sucursal_id; // la caja asignada define la sucursal
+  }
   if (!nombre) return { error: 'Completá el nombre.' };
   if (rol !== 'cajero' && rol !== 'central') return { error: 'Elegí el rol.' };
-  if (rol === 'cajero' && !suc) return { error: 'Elegí la sucursal habitual del cajero.' };
+  if (rol === 'cajero' && !suc) return { error: 'Elegí la caja asignada o la sucursal habitual del cajero.' };
   if (pass && pass.length < 8) return { error: 'La contraseña tiene que tener 8 caracteres o más.' };
   try {
     if (id) {
       const activo = f.get('activo') === 'on';
       if (id === yo.id && (!activo || rol !== 'central')) return { error: 'No podés darte de baja ni sacarte el rol de central a vos mismo.' };
-      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo]);
+      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja]);
       if (pass) await q(`update usuarios set password_hash=$2 where id=$1`, [id, await bcrypt.hash(pass, 10)]);
       if (!activo || pass) await q(`delete from sesiones where usuario_id = $1 and usuario_id <> $2`, [id, yo.id]);
       listo();
@@ -274,7 +285,7 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
     }
     if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'El usuario lleva de 3 a 30 letras o números, sin espacios.' };
     if (!pass) return { error: 'Escribí una contraseña de 8 caracteres o más.' };
-    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id) values ($1,$2,$3,$4,$5)`, [nombre, usuario, await bcrypt.hash(pass, 10), rol, rol === 'cajero' ? suc : null]);
+    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id) values ($1,$2,$3,$4,$5,$6)`, [nombre, usuario, await bcrypt.hash(pass, 10), rol, rol === 'cajero' ? suc : null, caja]);
   } catch (e: any) {
     if (e.code === '23505') return { error: 'Ese nombre de usuario ya existe. Elegí otro.' };
     throw e;

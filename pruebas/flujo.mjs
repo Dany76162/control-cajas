@@ -24,6 +24,8 @@ async function entrar(usuario, pass) {
 const texto = (p) => p.locator('main').innerText();
 
 try {
+  // s1c2 queda sin caja fija para probar la elección manual y el cambio de turno
+  await db.query(`update usuarios set caja_id = null where usuario = 's1c2'`);
   // Acceso
   let p = await (await b.newContext()).newPage();
   await p.goto(BASE + '/central');
@@ -35,18 +37,18 @@ try {
   // Cajero A: día completo
   const a = await entrar('s1c1', 'cajero1234');
   await a.waitForURL(/\/caja$/); ok('el cajero entra a su pantalla');
+  assert.match(await texto(a), /Sucursal 1, caja 1/); ok('al ingresar ya se identifica su caja asignada');
   await a.goto(BASE + '/central'); await a.waitForURL(/\/caja$/); ok('el cajero no puede ver el panel de la central');
   await a.click('button:has-text("Marcar presente")');
-  await a.waitForSelector('#caja_id');
-  assert.match(await texto(a), /Marcado a las \d\d:\d\d en Sucursal 1/); ok('presente con hora y sucursal');
+  await a.waitForSelector('#monto-inicial');
+  assert.equal(await a.locator('#caja_id').count(), 0); assert.match(await texto(a), /Tu caja: Caja 1/); ok('con caja asignada no hay que elegirla');
+  assert.match(await texto(a), /Marcado el \d\d\/\d\d\/\d{4} a las \d\d:\d\d en Sucursal 1/); ok('presente con hora y sucursal');
   assert.equal(await a.inputValue('#monto-inicial'), '5000'); ok('el cambio inicial viene cargado con el valor configurado (5.000)');
-  await a.selectOption('#caja_id', { label: 'Caja 1' });
   await a.fill('#monto-inicial', 'treinta mil'); await a.click('button:has-text("Abrir caja")');
   await a.waitForSelector('.err'); ok('monto con letras: rechazado');
-  await a.selectOption('#caja_id', { label: 'Caja 1' });
   await a.fill('#monto-inicial', '30.000'); await a.click('button:has-text("Abrir caja")');
   await a.waitForSelector('#monto-conteo');
-  assert.match(await texto(a), /Caja 1 abierta a las \d\d:\d\d con \$\s30\.000/); ok('apertura de caja con cambio inicial');
+  assert.match(await texto(a), /Caja 1 abierta el \d\d\/\d\d\/\d{4} a las \d\d:\d\d con \$\s30\.000/); ok('apertura de caja con día, hora y cambio inicial');
 
   // Cajero B no puede abrir la misma caja
   const c = await entrar('s1c2', 'cajero1234');

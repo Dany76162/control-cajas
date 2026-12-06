@@ -6,8 +6,12 @@ import { guardarSucursal, guardarUsuario, guardarConfig } from '../../acciones';
 export default async function Admin() {
   await exigir('central');
   const sucs = await q(`select s.*, (select count(*)::int from cajas c where c.sucursal_id = s.id and c.activa) as cajas from sucursales s order by activa desc, nombre`);
-  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.activo, s.nombre as sucursal from usuarios u left join sucursales s on s.id = u.sucursal_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
+  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
   const cfg = await getConfig();
+  const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
+  const opcionesCaja = sucs.filter((s) => s.activa).map((s) => (
+    <optgroup key={s.id} label={s.nombre}>{cajas.filter((c) => c.sucursal_id === s.id).map((c) => <option key={c.id} value={c.id}>{s.nombre} · Caja {c.numero}</option>)}</optgroup>
+  ));
   const opciones = sucs.filter((s) => s.activa).map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>);
   return (
     <div className="col">
@@ -53,12 +57,13 @@ export default async function Admin() {
         <div className="pad col">
           {usuarios.map((u) => (
             <details key={u.id} className="item">
-              <summary><b>{u.nombre}</b> · {u.usuario} · {u.rol === 'central' ? 'Central' : `Cajero, ${u.sucursal ?? 'sin sucursal'}`} {!u.activo && <span className="pill idle">Dado de baja</span>}</summary>
+              <summary><b>{u.nombre}</b> · {u.usuario} · {u.rol === 'central' ? 'Central' : `Cajero, ${u.sucursal ?? 'sin sucursal'}${u.caja ? `, caja ${u.caja}` : ', sin caja asignada'}`} {!u.activo && <span className="pill idle">Dado de baja</span>}</summary>
               <FormAccion accion={guardarUsuario} boton="Guardar" clase="form rejilla">
                 <input type="hidden" name="id" value={u.id} />
                 <label htmlFor={`un${u.id}`}>Nombre y apellido<input id={`un${u.id}`} name="nombre" defaultValue={u.nombre} required /></label>
                 <label htmlFor={`ur${u.id}`}>Rol<select id={`ur${u.id}`} name="rol" defaultValue={u.rol}><option value="cajero">Cajero</option><option value="central">Central</option></select></label>
-                <label htmlFor={`us${u.id}`}>Sucursal habitual<select id={`us${u.id}`} name="sucursal_id" defaultValue={u.sucursal_id ?? ''}><option value="">Ninguna</option>{opciones}</select></label>
+                <label htmlFor={`uc${u.id}`}>Caja asignada<select id={`uc${u.id}`} name="caja_id" defaultValue={u.caja_id ?? ''}><option value="">Sin caja fija (elige al abrir)</option>{opcionesCaja}</select></label>
+                <label htmlFor={`us${u.id}`}>Sucursal habitual, si no tiene caja fija<select id={`us${u.id}`} name="sucursal_id" defaultValue={u.sucursal_id ?? ''}><option value="">Ninguna</option>{opciones}</select></label>
                 <label htmlFor={`up${u.id}`}>Contraseña nueva (opcional)<input id={`up${u.id}`} name="password" type="password" autoComplete="new-password" minLength={8} /></label>
                 <label htmlFor={`ua${u.id}`} className="check"><input id={`ua${u.id}`} name="activo" type="checkbox" defaultChecked={u.activo} /> Activo</label>
               </FormAccion>
@@ -71,7 +76,8 @@ export default async function Admin() {
               <label htmlFor="uu-nuevo">Usuario para ingresar<input id="uu-nuevo" name="usuario" autoCapitalize="none" autoComplete="off" required /></label>
               <label htmlFor="up-nuevo">Contraseña<input id="up-nuevo" name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
               <label htmlFor="ur-nuevo">Rol<select id="ur-nuevo" name="rol" defaultValue="cajero"><option value="cajero">Cajero</option><option value="central">Central</option></select></label>
-              <label htmlFor="us-nuevo">Sucursal habitual<select id="us-nuevo" name="sucursal_id" defaultValue=""><option value="">Ninguna</option>{opciones}</select></label>
+              <label htmlFor="uc-nuevo">Caja asignada<select id="uc-nuevo" name="caja_id" defaultValue=""><option value="">Sin caja fija (elige al abrir)</option>{opcionesCaja}</select></label>
+              <label htmlFor="us-nuevo">Sucursal habitual, si no tiene caja fija<select id="us-nuevo" name="sucursal_id" defaultValue=""><option value="">Ninguna</option>{opciones}</select></label>
             </FormAccion>
           </details>
         </div>

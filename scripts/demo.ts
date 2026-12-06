@@ -15,8 +15,8 @@ async function main() {
   for (let s = 0; s < SUC.length; s++) {
     const [{ id }] = await q<{ id: number }>(`insert into sucursales (nombre, direccion, localidad) values ($1,$2,$3) returning id`, SUC[s]);
     for (let c = 1; c <= 8; c++) {
-      await q(`insert into cajas (sucursal_id, numero) values ($1,$2)`, [id, c]);
-      await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id) values ($1,$2,$3,'cajero',$4)`, [`Cajero ${s + 1}-${c}`, `s${s + 1}c${c}`, h, id]);
+      const [caja] = await q<{ id: number }>(`insert into cajas (sucursal_id, numero) values ($1,$2) returning id`, [id, c]);
+      await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id) values ($1,$2,$3,'cajero',$4,$5)`, [`Cajero ${s + 1}-${c}`, `s${s + 1}c${c}`, h, id, caja.id]);
     }
   }
   console.log('Datos de ejemplo cargados.');

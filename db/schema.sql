@@ -71,3 +71,5 @@ create table if not exists cargas (
 create index if not exists cargas_turno on cargas(turno_id);
 create table if not exists config (clave text primary key, valor text not null);
 insert into config (clave, valor) values ('monto_inicial', '5000'), ('foto_obligatoria', '0') on conflict do nothing;
+-- Caja asignada a cada cajero: al ingresar ya queda identificada, sin elegirla.
+alter table usuarios add column if not exists caja_id int references cajas(id);

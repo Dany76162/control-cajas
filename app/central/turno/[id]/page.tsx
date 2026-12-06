@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { exigir } from '@/lib/auth';
 import { q, TICKETS_SQL } from '@/lib/db';
-import { hora, hoyAR, fechaCorta } from '@/lib/fecha';
+import { hora, hoyAR, fechaCorta, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { estadoTurno, diferencia, type Turno } from '@/lib/estado';
 import { FormAccion } from '@/componentes/FormAccion';
@@ -31,10 +31,10 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
       </div>
       <section className="panel">
         <dl className="datos">
-          <dt>Presente</dt><dd>{hora(t.presente_at)}</dd>
-          <dt>Apertura</dt><dd>{t.apertura_at ? `${hora(t.apertura_at)} · cambio inicial ${formatMonto(t.monto_inicial)}` : '—'}</dd>
-          <dt>Conteo del mediodía</dt><dd>{t.conteo_at ? `${hora(t.conteo_at)} · ${formatMonto(t.monto_conteo)}` : '—'}</dd>
-          <dt>Cierre</dt><dd>{t.cierre_at ? `${hora(t.cierre_at)}${t.caja_id ? ` · ${formatMonto(t.monto_cierre)}` : ''}` : '—'}</dd>
+          <dt>Presente</dt><dd>{diaHora(t.presente_at)}</dd>
+          <dt>Apertura</dt><dd>{t.apertura_at ? `${diaHora(t.apertura_at)} · cambio inicial ${formatMonto(t.monto_inicial)}` : '—'}</dd>
+          <dt>Conteo del mediodía</dt><dd>{t.conteo_at ? `${diaHora(t.conteo_at)} · ${formatMonto(t.monto_conteo)}` : '—'}</dd>
+          <dt>Cierre</dt><dd>{t.cierre_at ? `${diaHora(t.cierre_at)}${t.caja_id ? ` · ${formatMonto(t.monto_cierre)}` : ''}` : '—'}</dd>
           <dt>Tickets</dt><dd>{t.tickets_n ? `${t.tickets_n} · suma ${formatMonto(t.tickets_suma)}` : 'Ninguno'}</dd>
           {dif !== null && dif !== 0 && <><dt>Diferencia</dt><dd className="err">El cajero declaró {formatMonto(Math.abs(dif))} {dif > 0 ? 'más' : 'menos'} que la suma de tickets</dd></>}
         </dl>

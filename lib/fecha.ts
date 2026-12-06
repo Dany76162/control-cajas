@@ -15,6 +15,10 @@ export function fechaCorta(iso: string): string {
   const [y, m, d] = iso.split('-');
   return `${d}/${m}/${y}`;
 }
+// Día y hora juntos: '06/12/2026 a las 10:40'.
+export function diaHora(d: Date | null | undefined): string {
+  return d ? `${fechaCorta(hoyAR(d))} a las ${hora(d)}` : '';
+}
 export function fechaLarga(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
   const s = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(

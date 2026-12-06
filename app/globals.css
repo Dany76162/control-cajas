@@ -115,3 +115,5 @@ th:first-child,td:first-child{padding-left:38px}
 table.asist{border-collapse:collapse;width:100%;min-width:560px;font-variant-numeric:tabular-nums}
 table.asist th:first-child,table.asist td:first-child{padding-left:16px}
 table.asist tr:first-child th{border-top:0}
+.tu-caja{margin:0;font-size:16px}
+.tu-caja b{font:700 20px var(--display)}

@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { createHash, randomBytes } from 'crypto';
 import { q } from './db';
 
-export type Usuario = { id: number; nombre: string; usuario: string; rol: 'cajero' | 'central'; sucursal_id: number | null };
+export type Usuario = { id: number; nombre: string; usuario: string; rol: 'cajero' | 'central'; sucursal_id: number | null; caja_id: number | null };
 const COOKIE = 'sesion';
 const HORAS = 14;
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -13,7 +13,7 @@ export const getSesion = cache(async (): Promise<Usuario | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   const r = await q<Usuario>(
-    `select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id from sesiones s join usuarios u on u.id = s.usuario_id
+    `select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id from sesiones s join usuarios u on u.id = s.usuario_id
      where s.token_hash = $1 and s.expira_at > now() and u.activo`,
     [hash(token)],
   );
