@@ -4,14 +4,21 @@ import { useActionState, useState } from 'react';
 
 type Resultado = { error?: string; ok?: string } | null;
 
-// Lleva el logo a un cuadrado PNG del tamaño pedido, centrado sobre blanco y con un margen.
+// Lleva el logo a un cuadrado PNG del tamaño pedido. Si la imagen ya trae fondo propio, ocupa todo el cuadrado
+// y el sobrante se rellena con ese mismo color; si el fondo es transparente, va centrada sobre blanco con margen.
 async function cuadrado(img: ImageBitmap, lado: number): Promise<Blob> {
+  const m = document.createElement('canvas');
+  m.width = m.height = 1;
+  const mx = m.getContext('2d')!;
+  mx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
+  const [r, g, b, alfa] = mx.getImageData(0, 0, 1, 1).data;
+  const conFondo = alfa > 250;
   const c = document.createElement('canvas');
   c.width = c.height = lado;
   const x = c.getContext('2d')!;
-  x.fillStyle = '#fff';
+  x.fillStyle = conFondo ? `rgb(${r},${g},${b})` : '#fff';
   x.fillRect(0, 0, lado, lado);
-  const k = (lado * 0.84) / Math.max(img.width, img.height);
+  const k = (lado * (conFondo ? 1 : 0.84)) / Math.max(img.width, img.height);
   const w = img.width * k, h = img.height * k;
   x.drawImage(img, (lado - w) / 2, (lado - h) / 2, w, h);
   return new Promise((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error('logo'))), 'image/png'));
