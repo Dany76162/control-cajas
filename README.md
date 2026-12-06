@@ -22,21 +22,37 @@ Next.js + PostgreSQL. Horarios en hora de Argentina, registrados por el servidor
 
 ## Instalar para un cliente en Railway
 
+### Instalación rápida (con plantilla)
+
+La plantilla se arma una sola vez (ver abajo). Con el enlace de la plantilla, cada instalación es:
+
+1. Abrir el enlace con la cuenta de Railway donde va a quedar el sistema y tocar **Deploy**.
+2. Cuando termina el despliegue, abrir el dominio del servicio web.
+3. Aparece la pantalla **Instalación**: se crea ahí el usuario de la central y se entra directo a Administración.
+
+No hay que escribir ninguna variable: la base de datos viene conectada en la plantilla, las fotos van solas al volumen del servicio y el usuario de la central se crea desde la web.
+
+### Armar la plantilla (una sola vez)
+
+En un proyecto que ya funciona (repositorio + PostgreSQL + volumen + dominio): **Settings del proyecto, Generate Template from Project**. Revisar que la plantilla tenga el servicio web con `DATABASE_URL = ${{Postgres.DATABASE_URL}}`, el volumen montado en `/data` y el dominio público, sin `ADMIN_USUARIO`, `ADMIN_PASSWORD` ni `FOTOS_DIR`. Guardar y copiar el enlace.
+
+El repositorio es privado: la cuenta de Railway que despliega la plantilla tiene que tener acceso de GitHub a este repositorio.
+
+### Instalación a mano
+
 1. Proyecto nuevo con este repositorio como servicio web y un servicio PostgreSQL.
-2. Un volumen conectado al servicio web, montado en `/data`.
-3. Variables del servicio web:
-
-| Variable | Valor |
-|---|---|
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `ADMIN_USUARIO` | usuario de la central |
-| `ADMIN_PASSWORD` | 8 caracteres o más; solo se usa para crear ese primer usuario |
-| `FOTOS_DIR` | `/data/fotos` |
-
+2. Un volumen conectado al servicio web (por ejemplo en `/data`).
+3. Una sola variable en el servicio web: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`.
 4. Desplegar y generar el dominio (Settings, Networking, Generate Domain).
-5. Entrar con el usuario de la central y cargar, en Administración: configuración, sucursales, cajeros (con caja, días de trabajo, ingreso y celular) y, si se va a restringir el presente, los equipos de cada sucursal.
+5. Abrir el dominio y crear el usuario de la central en la pantalla **Instalación**.
 
-`npm start` crea o actualiza las tablas y levanta la app en el puerto que da Railway. Opcional: `URL_PUBLICA` si los enlaces de WhatsApp tienen que salir con un dominio propio.
+Después, en Administración: configuración, sucursales, cajeros (con caja, días de trabajo, ingreso y celular) y, si se va a restringir el presente, los equipos de cada sucursal.
+
+Variables opcionales: `ADMIN_USUARIO` y `ADMIN_PASSWORD` (crean el usuario de la central al arrancar, en vez de la pantalla de instalación), `FOTOS_DIR` (otra carpeta para las fotos; por defecto, `fotos` dentro del volumen), `URL_PUBLICA` (si los enlaces de WhatsApp tienen que salir con un dominio propio).
+
+La pantalla de instalación solo existe mientras no haya ningún usuario de la central: conviene crear ese usuario apenas termina el despliegue.
+
+`npm start` crea o actualiza las tablas y levanta la app en el puerto que da Railway.
 
 ### Borrar todo para entregar en cero
 

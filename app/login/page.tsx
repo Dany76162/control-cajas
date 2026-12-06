@@ -1,10 +1,13 @@
 import { redirect } from 'next/navigation';
 import { getSesion } from '@/lib/auth';
+import { q } from '@/lib/db';
 import { FormAccion } from '@/componentes/FormAccion';
 import { ingresar } from '../acciones';
 
 export default async function Login() {
   if (await getSesion()) redirect('/');
+  const [{ hay }] = await q<{ hay: boolean }>(`select exists (select 1 from usuarios where rol = 'central') as hay`);
+  if (!hay) redirect('/instalar');
   return (
     <section className="panel angosto">
       <h1>Ingresar</h1>

@@ -44,7 +44,7 @@ async function main() {
   if (n === 0) {
     const usuario = process.env.ADMIN_USUARIO, pass = process.env.ADMIN_PASSWORD;
     if (!usuario || !pass || pass.length < 8) {
-      console.log('Sin usuario de la central: definí ADMIN_USUARIO y ADMIN_PASSWORD (8 caracteres o más) y volvé a correr la migración.');
+      console.log('Sin usuario de la central: se crea al abrir el sistema por primera vez (pantalla de instalación).');
     } else {
       await q(`insert into usuarios (nombre, usuario, password_hash, rol) values ($1, $2, $3, 'central')`, ['Administrador', usuario.toLowerCase(), await bcrypt.hash(pass, 10)]);
       console.log(`Usuario de la central creado: ${usuario.toLowerCase()}`);

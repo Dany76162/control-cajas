@@ -51,6 +51,22 @@ export async function ingresar(_: Resultado, f: FormData): Promise<Resultado> {
   redirect('/');
 }
 
+// Primera instalación: crea el usuario de la central desde la web. Solo funciona mientras no exista ninguno.
+export async function instalar(_: Resultado, f: FormData): Promise<Resultado> {
+  const nombre = txt(f, 'nombre'), usuario = txt(f, 'usuario').toLowerCase();
+  const pass = String(f.get('password') ?? ''), pass2 = String(f.get('password2') ?? '');
+  if (!nombre || !/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'Completá el nombre y un usuario de 3 a 30 letras o números, sin espacios.' };
+  if (pass.length < 8) return { error: 'La contraseña tiene que tener 8 caracteres o más.' };
+  if (pass !== pass2) return { error: 'Las dos contraseñas no coinciden.' };
+  const [u] = await q(
+    `insert into usuarios (nombre, usuario, password_hash, rol)
+     select $1, $2, $3, 'central' where not exists (select 1 from usuarios where rol = 'central') returning id`,
+    [nombre, usuario, await bcrypt.hash(pass, 10)]);
+  if (!u) return { error: 'El sistema ya está instalado. Ingresá con el usuario de la central.' };
+  await crearSesion(u.id);
+  redirect('/central/admin');
+}
+
 export async function salir() {
   await cerrarSesion();
   redirect('/login');
