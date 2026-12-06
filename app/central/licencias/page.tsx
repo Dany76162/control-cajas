@@ -18,7 +18,7 @@ export default async function Licencias({ searchParams }: { searchParams: Promis
      left join sucursales s on s.id = u.sucursal_id where l.hasta >= ($1::date - 60) order by l.desde desc, u.nombre`, [hoy]);
   const feriados = await q(`select f.id, f.fecha::text, f.nombre, s.nombre as sucursal from feriados f left join sucursales s on s.id = f.sucursal_id where f.fecha >= ($1::date - 60) order by f.fecha, s.nombre nulls first`, [hoy]);
   const sucs = await q(`select id, nombre from sucursales where activa order by nombre`);
-  const { desde: acumulaDesde, saldos } = await calcularSaldos(anio);
+  const { desde: acumulaDesde, tope, saldos } = await calcularSaldos(anio);
   const fila = (l: any) => (
     <tr key={l.id}>
       <td>{l.nombre}<span className="tenue"> · {l.sucursal ?? 'sin sucursal'}</span></td>
@@ -78,7 +78,7 @@ export default async function Licencias({ searchParams }: { searchParams: Promis
                   <tr key={c.id}>
                     <td>{c.nombre}<span className="tenue"> · {c.sucursal ?? 'sin sucursal'}</span></td>
                     <td>{c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '—'}</td>
-                    <td className="num">{c.arrastre === null ? '—' : c.arrastre}</td>
+                    <td className="num">{c.arrastre === null ? '—' : c.arrastre}{c.vencidos > 0 && <span className="tenue"> · vencieron {c.vencidos}</span>}</td>
                     <td className="num">{c.corresponden === null ? <span className="pill warn">Falta cargar</span> : <>{c.corresponden}{c.aMano && <span className="tenue"> · fijado a mano</span>}</>}</td>
                     <td className="num">{c.usados}</td>
                     <td className="num">{c.saldo === null ? '—' : <b className={c.saldo < 0 ? 'err' : ''}>{c.saldo}</b>}</td>
@@ -88,7 +88,7 @@ export default async function Licencias({ searchParams }: { searchParams: Promis
             </table>
           </div>
         )}
-        <p className="ayuda pad" style={{ borderTop: '1px solid var(--line)' }}>Días corridos. El saldo que queda de un año pasa al siguiente, a partir de {acumulaDesde}; lo que cada empleado traía de antes se carga en Administración. También sale en el Excel. Sin días fijados a mano, se usa la escala por antigüedad al 31/12/{anio}: 14, 21, 28 o 35 días. "Falta cargar": no tiene fecha de ingreso ni días fijados. Si ingresó después del 30 de junio, ese año cuenta 0 y el proporcional se suma a mano en los días que traía.</p>
+        <p className="ayuda pad" style={{ borderTop: '1px solid var(--line)' }}>Días corridos. El saldo que queda de un año pasa al siguiente, a partir de {acumulaDesde}; lo que cada empleado traía de antes se carga en Administración. {tope === null ? 'No hay tope: pasa todo el saldo.' : `Pasan como máximo ${tope} días por año; el resto vence.`} También sale en el Excel. Sin días fijados a mano, se usa la escala por antigüedad al 31/12/{anio}: 14, 21, 28 o 35 días. "Falta cargar": no tiene fecha de ingreso ni días fijados. Si ingresó después del 30 de junio, ese año cuenta 0 y el proporcional se suma a mano en los días que traía.</p>
       </section>
       {grupos.map(([titulo, filas]) => (
         <section className="panel" key={titulo}>

@@ -249,6 +249,17 @@ try {
   await c14.locator('text=Usuario guardado').waitFor();
   await m.goto(`${BASE}/central/licencias?anio=${anioV + 1}`);
   assert.match(await filaSaldo(), / 8 3 · fijado a mano 0 11$/); ok('los días que traía de antes se suman al acumulado');
+  await m.goto(BASE + '/central/admin');
+  await m.fill('#cfg-vac-tope', '5'); await m.click('button:has-text("Guardar configuración")');
+  await m.waitForSelector('text=Configuración guardada');
+  await m.goto(`${BASE}/central/licencias?anio=${anioV + 1}`);
+  assert.match(await filaSaldo(), / 5 · vencieron 3 3 · fijado a mano 0 8$/); ok('con tope de 5 días: pasan 5, vencen 3');
+  await m.goto(`${BASE}/central/licencias?anio=${anioV}`);
+  assert.match(await filaSaldo(), / 10 3 · fijado a mano 5 8$/); ok('el tope no recorta los días que traía cargados');
+  const fin = `${anioV + 1}-12-31`;
+  const xt = new ExcelJS.Workbook(); await xt.xlsx.load(await (await m.context().request.get(`${BASE}/central/exportar?desde=${fin}&hasta=${fin}`)).body());
+  const ft = []; xt.getWorksheet('Saldo de vacaciones').eachRow((r) => ft.push([3, 5, 8, 9].map((i) => r.getCell(i).value ?? '').join('|')));
+  assert.ok(ft.includes('Cajero 1-4|5|8|Días fijados a mano. Vencieron 3 días por el tope')); ok('Excel: el saldo respeta el tope y avisa los días vencidos');
   await m.goto(BASE + '/central');
 
   // Corrección

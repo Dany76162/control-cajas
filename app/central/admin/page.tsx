@@ -36,6 +36,7 @@ export default async function Admin() {
           <FormAccion accion={guardarConfig} boton="Guardar configuración" clase="form rejilla">
             <label htmlFor="cfg-inicial">Cambio inicial con el que abre cada caja ($)<input id="cfg-inicial" name="monto_inicial" inputMode="decimal" defaultValue={String(cfg.monto_inicial)} required /></label>
             <label htmlFor="cfg-vac-desde">Acumular saldo de vacaciones desde el año<input id="cfg-vac-desde" name="vacaciones_desde" type="number" min={2000} max={2100} defaultValue={cfg.vacaciones_desde} required /></label>
+            <label htmlFor="cfg-vac-tope">Máximo de días de vacaciones que pasan al año siguiente (vacío: sin tope)<input id="cfg-vac-tope" name="vacaciones_tope" type="number" min={0} max={400} defaultValue={cfg.vacaciones_tope ?? ''} /></label>
             <label htmlFor="cfg-foto" className="check"><input id="cfg-foto" name="foto_obligatoria" type="checkbox" defaultChecked={cfg.foto_obligatoria} /> Exigir foto en cada ticket</label>
             <label htmlFor="cfg-presente" className="check"><input id="cfg-presente" name="presente_restringido" type="checkbox" defaultChecked={cfg.presente_restringido} /> Marcar presente solo desde equipos habilitados de la sucursal</label>
           </FormAccion>

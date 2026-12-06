@@ -36,15 +36,21 @@ export function correspondeEn(c: DatosVacaciones, anio: number): number | null {
 
 // Saldo de un año con lo que viene de años anteriores. Se acumula a partir del año `desde`:
 // arrastre = saldo inicial + (corresponden - tomados) de cada año entre `desde` y el anterior al consultado.
-// Para años anteriores a `desde` no hay arrastre.
-export function saldoAcumulado(c: DatosVacaciones, tomadosPorAnio: Map<number, number>, desde: number, anio: number) {
+// Con `tope`, de un año al siguiente pasan como máximo esos días; el resto vence. Un saldo negativo pasa entero,
+// y el saldo inicial que cargó la central no se recorta. Para años anteriores a `desde` no hay arrastre.
+// `vencidos` son los días que se perdieron por el tope al entrar al año consultado.
+export function saldoAcumulado(c: DatosVacaciones, tomadosPorAnio: Map<number, number>, desde: number, anio: number, tope: number | null = null) {
   const corresponden = correspondeEn(c, anio);
   const usados = tomadosPorAnio.get(anio) ?? 0;
   let arrastre: number | null = anio >= desde ? c.vacaciones_inicial : null;
+  let vencidos = 0;
   for (let y = desde; y < anio && arrastre !== null; y++) {
     const k = correspondeEn(c, y);
-    arrastre = k === null ? null : arrastre + k - (tomadosPorAnio.get(y) ?? 0);
+    if (k === null) { arrastre = null; break; }
+    const queda: number = arrastre + k - (tomadosPorAnio.get(y) ?? 0);
+    arrastre = tope !== null && queda > tope ? tope : queda;
+    vencidos = queda - arrastre;
   }
   const sinDatos = corresponden === null || (anio >= desde && arrastre === null);
-  return { arrastre, corresponden, usados, saldo: sinDatos ? null : (arrastre ?? 0) + corresponden! - usados };
+  return { arrastre, corresponden, usados, saldo: sinDatos ? null : (arrastre ?? 0) + corresponden! - usados, vencidos: arrastre === null ? 0 : vencidos };
 }

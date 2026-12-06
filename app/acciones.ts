@@ -194,7 +194,9 @@ export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultad
   if (monto === null) return { error: MONTO_INVALIDO };
   const vdesde = Number(txt(f, 'vacaciones_desde'));
   if (!Number.isInteger(vdesde) || vdesde < 2000 || vdesde > 2100) return { error: 'El año desde el que se acumulan las vacaciones no es válido.' };
-  await q(`insert into config (clave, valor) values ('vacaciones_desde', $1) on conflict (clave) do update set valor = excluded.valor`, [String(vdesde)]);
+  const topeRaw = txt(f, 'vacaciones_tope'), tope = topeRaw === '' ? null : Number(topeRaw);
+  if (tope !== null && (!Number.isInteger(tope) || tope < 0 || tope > 400)) return { error: 'El tope de días que pasan al año siguiente tiene que ser un número entero, o quedar vacío para no poner tope.' };
+  await q(`insert into config (clave, valor) values ('vacaciones_desde', $1), ('vacaciones_tope', $2) on conflict (clave) do update set valor = excluded.valor`, [String(vdesde), tope === null ? '' : String(tope)]);
   await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2), ('presente_restringido', $3) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0', f.get('presente_restringido') === 'on' ? '1' : '0']);
   listo();
   return { ok: 'Configuración guardada.' };

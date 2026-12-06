@@ -23,10 +23,18 @@ assert.equal(correspondeEn({ ...emp, fecha_ingreso: '2026-09-01' }, 2026), 0, 'p
 assert.equal(correspondeEn({ ...emp, fecha_ingreso: null }, 2026), null);
 assert.equal(correspondeEn({ ...emp, vacaciones_dias: 30 }, 2026), 30);
 const tomados = new Map([[2026, 10], [2027, 25]]);
-assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2026), { arrastre: 4, corresponden: 21, usados: 10, saldo: 15 });
-assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2027), { arrastre: 15, corresponden: 21, usados: 25, saldo: 11 });
-assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2028), { arrastre: 11, corresponden: 21, usados: 0, saldo: 32 });
-assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2025), { arrastre: null, corresponden: 21, usados: 0, saldo: 21 }, 'antes del año de inicio no acumula');
+assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2026), { arrastre: 4, corresponden: 21, usados: 10, saldo: 15, vencidos: 0 });
+assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2027), { arrastre: 15, corresponden: 21, usados: 25, saldo: 11, vencidos: 0 });
+assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2028), { arrastre: 11, corresponden: 21, usados: 0, saldo: 32, vencidos: 0 });
+assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2025), { arrastre: null, corresponden: 21, usados: 0, saldo: 21, vencidos: 0 }, 'antes del año de inicio no acumula');
 assert.equal(saldoAcumulado({ ...emp, fecha_ingreso: null }, tomados, 2026, 2027).saldo, null);
 assert.equal(saldoAcumulado({ ...emp, vacaciones_inicial: -3 }, new Map(), 2026, 2026).saldo, 18, 'saldo inicial negativo');
 console.log('vacaciones acumuladas: 11 casos OK');
+
+// Con tope de 7 días: de 2026 quedan 15, pasan 7 y vencen 8.
+assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2027, 7), { arrastre: 7, corresponden: 21, usados: 25, saldo: 3, vencidos: 8 });
+assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2028, 7), { arrastre: 3, corresponden: 21, usados: 0, saldo: 24, vencidos: 0 }, 'por debajo del tope pasa entero');
+assert.deepEqual(saldoAcumulado(emp, tomados, 2026, 2026, 0), { arrastre: 4, corresponden: 21, usados: 10, saldo: 15, vencidos: 0 }, 'el saldo inicial no se recorta');
+assert.equal(saldoAcumulado(emp, tomados, 2026, 2027, 0).arrastre, 0, 'tope 0: no pasa nada');
+assert.equal(saldoAcumulado({ ...emp, vacaciones_inicial: -30 }, new Map(), 2026, 2027, 7).arrastre, -9, 'lo negativo pasa entero');
+console.log('vacaciones con tope: 5 casos OK');
