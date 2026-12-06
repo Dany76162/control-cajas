@@ -55,7 +55,7 @@ export async function ingresar(_: Resultado, f: FormData): Promise<Resultado> {
 export async function instalar(_: Resultado, f: FormData): Promise<Resultado> {
   const nombre = txt(f, 'nombre'), usuario = txt(f, 'usuario').toLowerCase();
   const pass = String(f.get('password') ?? ''), pass2 = String(f.get('password2') ?? '');
-  if (!nombre || !/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'Completá el nombre y un usuario de 3 a 30 letras o números, sin espacios.' };
+  if (!nombre || !/^[a-z0-9._@+-]{3,60}$/.test(usuario)) return { error: 'Completá el nombre y un usuario de 3 letras o más, sin espacios (puede ser un correo).' };
   if (pass.length < 8) return { error: 'La contraseña tiene que tener 8 caracteres o más.' };
   if (pass !== pass2) return { error: 'Las dos contraseñas no coinciden.' };
   const [u] = await q(
@@ -331,7 +331,7 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
       listo();
       return { ok: 'Usuario guardado.' };
     }
-    if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'El usuario lleva de 3 a 30 letras o números, sin espacios.' };
+    if (!/^[a-z0-9._@+-]{3,60}$/.test(usuario)) return { error: 'El usuario lleva 3 letras o más, sin espacios (puede ser un correo).' };
     if (!pass && !telefono) return { error: 'Escribí una contraseña, o cargá el celular para mandarle el acceso por WhatsApp.' };
     await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id, telefono, dias, fecha_ingreso, vacaciones_dias, vacaciones_inicial, vacaciones_tope, vacaciones_sin_tope) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [nombre, usuario, await bcrypt.hash(pass || randomBytes(24).toString('hex'), 10), rol, rol === 'cajero' ? suc : null, caja, telefono, dias, ingreso, vac, inicial, topeEmp, sinTope]);
   } catch (e: any) {
