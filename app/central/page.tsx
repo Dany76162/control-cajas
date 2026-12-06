@@ -28,6 +28,7 @@ export default async function Central({ searchParams }: { searchParams: Promise<
   const conteos = conCaja.filter((t) => t.conteo_at).length;
   const cerrados = conCaja.filter((t) => t.cierre_at).length;
   const pendientes = turnos.filter((t) => est(t).pendiente).length + (esHoy ? viejos.length : 0);
+  const totalTickets = turnos.reduce((a, t) => a + (t.tickets_n ?? 0), 0);
   const totalCajas = cajas.filter((c) => c.activa).length;
 
   const celda = (h: Date | null, m: number | null) => (h ? <><span className="t">{hora(h)}</span>{formatMonto(m)}</> : '—');
@@ -66,7 +67,7 @@ export default async function Central({ searchParams }: { searchParams: Promise<
       )}
 
       <div className="tiles">
-        <div className="tile main"><div className="k">Recaudado {esHoy ? 'hoy' : 'en el día'}</div><div className="v">{formatMonto(total)}</div><div className="nota">{turnos.reduce((a, t) => a + (t.tickets_n ?? 0), 0)} tickets cargados</div></div>
+        <div className="tile main"><div className="k">Recaudado {esHoy ? 'hoy' : 'en el día'}</div><div className="v">{formatMonto(total)}</div><div className="nota">{totalTickets} {totalTickets === 1 ? 'ticket cargado' : 'tickets cargados'}</div></div>
         <div className="tile"><div className="k">Empleados presentes</div><div className="v">{presentes}</div><div className="nota">{abiertas} de {totalCajas} cajas abiertas{esHoy ? ' ahora' : ''}</div></div>
         <div className="tile"><div className="k">Conteos del mediodía</div><div className="v">{conteos}</div><div className="nota">{cerrados} {cerrados === 1 ? 'turno de caja cerrado' : 'turnos de caja cerrados'}</div></div>
         <div className="tile"><div className="k">Requieren atención</div><div className={`v ${pendientes ? 'crit' : 'ok'}`}>{pendientes}</div><div className="nota">Sin cerrar, sin conteo, con diferencia o presente sin caja</div></div>
