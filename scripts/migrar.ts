@@ -38,6 +38,21 @@ async function limpiarSiSePidio() {
   console.log('Datos borrados: turnos, tickets, fotos, licencias, feriados, equipos, cajeros, sucursales y cajas. Se conservan los usuarios de la central y la configuración.');
 }
 
+// Recuperar el acceso de la central cuando se perdió el usuario o la contraseña: con RESTABLECER_CENTRAL=1,
+// el usuario ADMIN_USUARIO queda como central, activo y con la contraseña ADMIN_PASSWORD (se crea si no existe).
+// Hay que borrar la variable después de entrar; mientras esté puesta, la contraseña se vuelve a pisar en cada arranque.
+async function restablecerCentral() {
+  if (process.env.RESTABLECER_CENTRAL !== '1') return;
+  const usuario = (process.env.ADMIN_USUARIO ?? '').trim().toLowerCase(), pass = process.env.ADMIN_PASSWORD ?? '';
+  if (!usuario || pass.length < 8) return console.log('RESTABLECER_CENTRAL ignorada: faltan ADMIN_USUARIO o ADMIN_PASSWORD (8 caracteres o más).');
+  await q(
+    `insert into usuarios (nombre, usuario, password_hash, rol) values ('Administrador', $1, $2, 'central')
+     on conflict (usuario) do update set password_hash = excluded.password_hash, rol = 'central', activo = true, sucursal_id = null, caja_id = null`,
+    [usuario, await bcrypt.hash(pass, 10)]);
+  await q(`delete from sesiones where usuario_id = (select id from usuarios where usuario = $1)`, [usuario]);
+  console.log(`Acceso de la central restablecido para el usuario ${usuario}. Borrá la variable RESTABLECER_CENTRAL.`);
+}
+
 async function main() {
   await pool.query(readFileSync(join(process.cwd(), 'db/schema.sql'), 'utf8'));
   const [{ n }] = await q<{ n: number }>(`select count(*)::int as n from usuarios where rol = 'central'`);
@@ -50,6 +65,7 @@ async function main() {
       console.log(`Usuario de la central creado: ${usuario.toLowerCase()}`);
     }
   }
+  await restablecerCentral();
   await limpiarSiSePidio();
   console.log('Migración lista.');
   await pool.end();

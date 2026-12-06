@@ -47,6 +47,10 @@ No tocar **Eject** ni **Disconnect** en esa sección: la instalación dejaría d
 
 En la plantilla, las variables de Postgres `PGDATA`, `PGPORT`, `POSTGRES_DB`, `POSTGRES_USER`, `SSL_CERT_DAYS` y `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` tienen que quedar con valor fijo para que la instalación no las pida.
 
+### Recuperar el acceso de la central
+
+Si se perdió el usuario o la contraseña de la central: en el servicio web poner `ADMIN_USUARIO`, `ADMIN_PASSWORD` (8 caracteres o más) y `RESTABLECER_CENTRAL` = `1`, y desplegar. Ese usuario queda como central con esa contraseña (se crea si no existe). Después de entrar, borrar `RESTABLECER_CENTRAL`.
+
 ### Instalación a mano
 
 1. Proyecto nuevo con este repositorio como servicio web y un servicio PostgreSQL.
