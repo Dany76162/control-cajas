@@ -162,6 +162,27 @@ try {
   await m.goto(BASE + '/central/presentismo');
   t = (await texto(m)).replace(/\s+/g, ' ');
   assert.match(t, /Sin marcar 44 /); assert.match(t, /De franco 1 /); assert.match(t, /Cajero 1-3 — — — Franco/); ok('días de trabajo: el que tiene franco hoy no cuenta como faltante');
+
+  // Vacaciones y licencias
+  await m.goto(BASE + '/central/licencias');
+  await m.selectOption('#lic-usuario', { label: 'Cajero 1-4 · Sucursal 1' });
+  await m.selectOption('#lic-tipo', 'Vacaciones');
+  await m.click('button:has-text("Cargar")');
+  await m.waitForSelector('text=Vacaciones de Cajero 1-4 cargada');
+  await m.selectOption('#lic-usuario', { label: 'Cajero 1-4 · Sucursal 1' });
+  await m.click('button:has-text("Cargar")');
+  await m.waitForSelector('text=ya tiene cargado'); ok('licencias: se carga un período y no deja superponer otro');
+  await m.goto(BASE + '/central/presentismo');
+  t = (await texto(m)).replace(/\s+/g, ' ');
+  assert.match(t, /Sin marcar 43 /); assert.match(t, /Con licencia 1 /); assert.match(t, /Cajero 1-4 — — — Vacaciones/); ok('presentismo: el que está de vacaciones no cuenta como faltante');
+  const xl = new ExcelJS.Workbook(); await xl.xlsx.load(await (await m.context().request.get(`${BASE}/central/exportar?desde=${hoy}&hasta=${hoy}`)).body());
+  const estados = []; xl.getWorksheet('Presentismo').eachRow((r) => estados.push(`${r.getCell(3).value}:${r.getCell(6).value}`));
+  assert.ok(estados.includes('Cajero 1-4:Vacaciones')); assert.ok(!estados.some((e) => e.startsWith('Cajero 1-3:'))); ok('Excel: la licencia figura con su tipo y el franco no aparece como ausencia');
+  await m.goto(BASE + '/central/licencias');
+  await m.locator('tr', { hasText: 'Cajero 1-4' }).locator('button:has-text("Quitar")').click();
+  await m.waitForFunction(() => !document.querySelector('table'));
+  await m.goto(BASE + '/central/presentismo');
+  assert.match((await texto(m)).replace(/\s+/g, ' '), /Sin marcar 44 /); ok('al quitar la licencia vuelve a contar');
   await m.goto(BASE + '/central');
 
   // Corrección

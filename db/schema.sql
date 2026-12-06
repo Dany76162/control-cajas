@@ -98,3 +98,15 @@ create table if not exists equipos (
 insert into config (clave, valor) values ('presente_restringido', '0') on conflict do nothing;
 -- Días de trabajo del empleado (1 = lunes ... 7 = domingo). Null = todos los días.
 alter table usuarios add column if not exists dias int[];
+-- Vacaciones y licencias: en esos días el empleado no cuenta como ausente.
+create table if not exists licencias (
+  id serial primary key,
+  usuario_id int not null references usuarios(id),
+  tipo text not null,
+  desde date not null,
+  hasta date not null check (hasta >= desde),
+  nota text,
+  creado_por int references usuarios(id),
+  creado_at timestamptz not null default now()
+);
+create index if not exists licencias_usuario on licencias(usuario_id, desde, hasta);

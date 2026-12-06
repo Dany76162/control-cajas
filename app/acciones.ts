@@ -6,6 +6,8 @@ import { headers } from 'next/headers';
 import { createHash } from 'crypto';
 import { normalizarTelefono } from '@/lib/telefono';
 import { cookies } from 'next/headers';
+import { TIPOS_LICENCIA } from '@/lib/licencias';
+import { esFecha } from '@/lib/fecha';
 import { COOKIE_EQUIPO, hashEquipo, equipoActual } from '@/lib/equipo';
 import { revalidatePath } from 'next/cache';
 import { randomBytes } from 'crypto';
@@ -386,6 +388,32 @@ export async function habilitarEquipo(_: Resultado, f: FormData): Promise<Result
 export async function revocarEquipo(_: Resultado, f: FormData): Promise<Resultado> {
   if (!(await sesion('central'))) return SIN_PERMISO;
   await q(`update equipos set revocado_at = now(), enlace_hash = null where id = $1 and revocado_at is null`, [num(f, 'equipo_id')]);
+  listo();
+  return null;
+}
+
+// ---------- Vacaciones y licencias ----------
+export async function guardarLicencia(_: Resultado, f: FormData): Promise<Resultado> {
+  const yo = await sesion('central');
+  if (!yo) return SIN_PERMISO;
+  const usuario = num(f, 'usuario_id'), tipo = txt(f, 'tipo'), desde = txt(f, 'desde'), hasta = txt(f, 'hasta') || desde, nota = txt(f, 'nota');
+  if (!usuario) return { error: 'Elegí el empleado.' };
+  if (!TIPOS_LICENCIA.includes(tipo)) return { error: 'Elegí el tipo de licencia.' };
+  if (!esFecha(desde) || !esFecha(hasta)) return { error: 'Completá las fechas.' };
+  if (hasta < desde) return { error: 'La fecha "hasta" no puede ser anterior a "desde".' };
+  if ((Date.parse(hasta) - Date.parse(desde)) / 86400000 > 366) return { error: 'El período no puede superar un año.' };
+  const [u] = await q(`select nombre from usuarios where id = $1 and rol = 'cajero'`, [usuario]);
+  if (!u) return { error: 'Ese empleado no existe.' };
+  const [pisa] = await q(`select tipo, desde::text, hasta::text from licencias where usuario_id = $1 and desde <= $3 and hasta >= $2`, [usuario, desde, hasta]);
+  if (pisa) return { error: `${u.nombre} ya tiene cargado "${pisa.tipo}" en esas fechas. Quitá ese período antes de cargar otro.` };
+  await q(`insert into licencias (usuario_id, tipo, desde, hasta, nota, creado_por) values ($1,$2,$3,$4,$5,$6)`, [usuario, tipo, desde, hasta, nota || null, yo.id]);
+  listo();
+  return { ok: `${tipo} de ${u.nombre} cargada.` };
+}
+
+export async function quitarLicencia(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  await q(`delete from licencias where id = $1`, [num(f, 'licencia_id')]);
   listo();
   return null;
 }

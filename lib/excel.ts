@@ -36,7 +36,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   for (const g of cargas) tk.addRow({ fecha: fechaCorta(g.fecha), sucursal: g.sucursal, caja: g.numero, cajero: g.cajero, hora: hora(g.creado_at), monto: g.monto, foto: g.foto ? 'Sí' : 'No', anulado: g.anulada_at ? g.anulada_motivo : '' });
   tk.getColumn('monto').numFmt = '#,##0.00';
   const pr = wb.addWorksheet('Presentismo');
-  pr.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'cajero', width: 24 }, { header: 'Entrada', key: 'entrada', width: 10 }, { header: 'Salida', key: 'salida', width: 10 }, { header: 'Estado', key: 'estado', width: 12 }];
+  pr.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'cajero', width: 24 }, { header: 'Entrada', key: 'entrada', width: 10 }, { header: 'Salida', key: 'salida', width: 10 }, { header: 'Estado', key: 'estado', width: 22 }];
   const asist = new Map<string, any>();
   for (const t of turnos) {
     const k = `${t.fecha}|${t.sucursal_id}|${t.usuario_id}`;
@@ -50,12 +50,16 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   const cajeros = await q(`select u.id, u.nombre, u.dias, s.nombre as sucursal, (u.creado_at at time zone 'America/Argentina/Buenos_Aires')::date::text as alta
     from usuarios u join sucursales s on s.id = u.sucursal_id where u.rol = 'cajero' and u.activo order by s.nombre, u.nombre`);
   const vino = new Set(turnos.map((t) => `${t.fecha}|${t.usuario_id}`));
+  const lics = await q(`select usuario_id, tipo, desde::text, hasta::text from licencias where desde <= $2 and hasta >= $1`, [desde, hasta]);
   const fin = hasta < hoy ? hasta : hoy;
   for (let d = new Date(desde + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= fin; d.setUTCDate(d.getUTCDate() + 1)) {
     const f = d.toISOString().slice(0, 10);
     for (const c of cajeros)
-      if (c.alta <= f && trabaja(c.dias, f) && !vino.has(`${f}|${c.id}`))
-        pr.addRow({ fecha: fechaCorta(f), sucursal: c.sucursal, cajero: c.nombre, entrada: '', salida: '', estado: f === hoy ? 'Sin marcar' : 'Ausente' });
+      if (c.alta <= f && !vino.has(`${f}|${c.id}`)) {
+        const l = lics.find((x) => x.usuario_id === c.id && x.desde <= f && x.hasta >= f);
+        if (l) pr.addRow({ fecha: fechaCorta(f), sucursal: c.sucursal, cajero: c.nombre, entrada: '', salida: '', estado: l.tipo });
+        else if (trabaja(c.dias, f)) pr.addRow({ fecha: fechaCorta(f), sucursal: c.sucursal, cajero: c.nombre, entrada: '', salida: '', estado: f === hoy ? 'Sin marcar' : 'Ausente' });
+      }
   }
   const res = wb.addWorksheet('Resumen por sucursal');
   res.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Dirección', key: 'dir', width: 24 }, { header: 'Localidad', key: 'loc', width: 18 }, { header: 'Turnos de caja', key: 'n', width: 15 }, { header: 'Recaudado', key: 'rec', width: 16 }];
