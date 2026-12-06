@@ -1,8 +1,56 @@
 # Control de cajas
 
-Presentismo y recaudación por sucursal. Cada cajero marca presente, abre su caja, carga el conteo del mediodía y cierra; la central ve todas las sucursales en un panel, corrige montos y descarga Excel.
+Presentismo y recaudación por sucursal. Cada cajero marca presente, abre su caja, carga los tickets uno por uno, hace el conteo del mediodía y cierra. La central ve todas las sucursales en vivo, corrige montos, controla el presentismo y descarga el Excel y las fotos del día.
 
-Next.js + PostgreSQL. Horarios en hora de Argentina, registrados por el servidor.
+Next.js + PostgreSQL. Horarios en hora de Argentina, registrados por el servidor. Una instalación por cliente.
+
+## Qué incluye
+
+**Cajero** (computadora o celular)
+- Presente, apertura con cambio inicial, tickets con foto, conteo del mediodía y cierre.
+- Caja asignada: al ingresar ya queda identificada.
+- Un ticket mal cargado se anula con motivo; no se edita.
+
+**Central**
+- Panel del día por sucursal, caja y turno; se actualiza solo.
+- Detalle de cada turno con sus tickets y fotos; correcciones con motivo e historial.
+- Presentismo: presentes, sin marcar o ausentes, francos, licencias y feriados.
+- Licencias y feriados (generales o por sucursal) y saldo de vacaciones por año.
+- Excel por rango de fechas y descarga del día (Excel + fotos por sucursal y caja).
+- Administración: sucursales, cajas, usuarios, equipos habilitados y configuración.
+- Acceso por WhatsApp: enlace de un solo uso para que el empleado elija su contraseña.
+
+## Instalar para un cliente en Railway
+
+1. Proyecto nuevo con este repositorio como servicio web y un servicio PostgreSQL.
+2. Un volumen conectado al servicio web, montado en `/data`.
+3. Variables del servicio web:
+
+| Variable | Valor |
+|---|---|
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `ADMIN_USUARIO` | usuario de la central |
+| `ADMIN_PASSWORD` | 8 caracteres o más; solo se usa para crear ese primer usuario |
+| `FOTOS_DIR` | `/data/fotos` |
+
+4. Desplegar y generar el dominio (Settings, Networking, Generate Domain).
+5. Entrar con el usuario de la central y cargar, en Administración: configuración, sucursales, cajeros (con caja, días de trabajo, ingreso y celular) y, si se va a restringir el presente, los equipos de cada sucursal.
+
+`npm start` crea o actualiza las tablas y levanta la app en el puerto que da Railway. Opcional: `URL_PUBLICA` si los enlaces de WhatsApp tienen que salir con un dominio propio.
+
+### Borrar todo para entregar en cero
+
+Variable `LIMPIAR_DATOS=BORRAR-AAAA-MM-DD` con la fecha de hoy (Argentina) y desplegar. Borra actividad, fotos, licencias, feriados, equipos, cajeros, sucursales y cajas; conserva los usuarios de la central y la configuración. Corre solo ese día y una única vez. No se puede deshacer.
+
+## Reglas
+
+- Un turno es un cajero en una caja. Una caja puede tener varios turnos por día, nunca dos abiertos a la vez.
+- Recaudado del turno = suma de sus tickets. Si no cargó tickets, el total de cierre o el conteo del mediodía.
+- Si el total contado al cierre no coincide con la suma de tickets, el turno queda "Cerrado con diferencia".
+- "Falta conteo": turno abierto antes de las 13:00 sin conteo a las 13:30 (`lib/estado.ts`).
+- Presente restringido: solo desde equipos habilitados de la sucursal (se activa en Configuración).
+- Presentismo: no cuenta como ausente quien tiene franco, licencia o feriado ese día.
+- Vacaciones: días corridos; escala por antigüedad al 31/12 (14, 21, 28, 35) o días fijados a mano. Un período que empieza de enero a abril se imputa al año anterior. El saldo pasa al año siguiente desde el año configurado, con tope general o por empleado (`lib/vacaciones.ts`).
 
 ## Correr en local
 
@@ -17,23 +65,6 @@ npm run dev
 ## Pruebas
 
 ```bash
-npm run prueba         # montos y reglas de estado
+npm run prueba         # reglas: montos, estados, teléfonos, días y vacaciones
 npm run prueba:flujo   # punta a punta; necesita la app corriendo (BASE) con una base recién creada con migrar + demo y central/central1234
 ```
-
-## Railway
-
-1. Proyecto con un servicio PostgreSQL y este repositorio como servicio web.
-2. Variables del servicio web: `DATABASE_URL` (referencia a la del PostgreSQL), `ADMIN_USUARIO` y `ADMIN_PASSWORD` (8 caracteres o más; solo se usan para crear el primer usuario).
-3. Un volumen montado (por ejemplo en `/data`) y la variable `FOTOS_DIR=/data/fotos`, para que las fotos de los tickets no se pierdan en cada despliegue.
-4. `npm start` corre la migración y levanta la app en el puerto que da Railway.
-
-## Reglas
-
-- Un turno es un cajero en una caja. Una caja puede tener varios turnos por día (cambios de turno), nunca dos abiertos a la vez.
-- El cajero carga los tickets uno por uno (monto y foto); no se editan, se anulan con motivo.
-- Recaudado del turno = suma de sus tickets. Si no cargó tickets, el total de cierre o el conteo del mediodía.
-- Si el total contado al cierre no coincide con la suma de tickets, el turno queda "Cerrado con diferencia".
-- El cambio inicial sugerido (5.000) y la foto obligatoria se configuran en Administración.
-- "Falta conteo": turno abierto antes de las 13:00 sin conteo a las 13:30 (`lib/estado.ts`).
-- El cajero no puede modificar lo cargado; las correcciones las hace la central y quedan en el historial.
