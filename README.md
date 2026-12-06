@@ -17,6 +17,7 @@ Next.js + PostgreSQL. Horarios en hora de Argentina, registrados por el servidor
 - Presentismo: presentes, sin marcar o ausentes, francos, licencias y feriados.
 - Licencias y feriados (generales o por sucursal) y saldo de vacaciones por año.
 - Excel por rango de fechas y descarga del día (Excel + fotos por sucursal y caja).
+- Informe mensual para el contador (menú Contador): recaudación por sucursal y por día, personal (días trabajados, ausencias, licencias, vacaciones, horas), diferencias de caja y correcciones. Se descarga en Excel o se manda al contador por WhatsApp o Gmail con un enlace de descarga que vale 30 días.
 - Administración: sucursales, cajas, usuarios, equipos habilitados y configuración.
 - App instalable: el sistema se instala desde el navegador (botón **Instalar app**) y queda con ícono en el escritorio o en el celular, con el nombre y el logo de la empresa, que se cargan en Administración, Empresa y app.
 - Acceso por WhatsApp: enlace de un solo uso para que el empleado elija su contraseña.

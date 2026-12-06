@@ -18,6 +18,8 @@ import { pool, q, HOY_SQL, getConfig } from '@/lib/db';
 import { FOTOS_DIR } from '@/lib/fotos';
 import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
 import { parseMonto, formatMonto } from '@/lib/monto';
+import { esMes, nombreMes } from '@/lib/informe';
+import { getMarca, NOMBRE_APP } from '@/lib/marca';
 
 export type Resultado = { error?: string; ok?: string } | null;
 const MONTO_INVALIDO = 'Escribí el monto en pesos, por ejemplo 850000 o 850.000,50.';
@@ -388,6 +390,46 @@ export async function generarAcceso(_: ResultadoAcceso, f: FormData): Promise<Re
   const donde = u.sucursal ? ` (${u.sucursal}${u.caja ? `, caja ${u.caja}` : ''})` : '';
   const mensaje = `Hola ${u.nombre}. Ya tenés tu acceso a Control de cajas${donde}.\n\nEntrá a este enlace para elegir tu contraseña:\n${enlace}\n\nTu usuario es: ${u.usuario}\nEl enlace vence en 48 horas y sirve una sola vez.`;
   return { wa: `https://wa.me/${u.telefono}?text=${encodeURIComponent(mensaje)}`, enlace };
+}
+
+// ---------- Informe mensual para el contador ----------
+export async function guardarContador(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const nombre = txt(f, 'nombre').slice(0, 60), telRaw = txt(f, 'telefono'), email = txt(f, 'email').toLowerCase();
+  const telefono = telRaw ? normalizarTelefono(telRaw) : '';
+  if (telefono === null) return { error: 'No se entiende ese celular. Escribilo con código de área, por ejemplo 11 5555-1234.' };
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Ese correo no parece válido.' };
+  await q(`insert into config (clave, valor) values ('contador_nombre', $1), ('contador_telefono', $2), ('contador_email', $3) on conflict (clave) do update set valor = excluded.valor`, [nombre, telefono, email]);
+  listo();
+  return { ok: 'Contador guardado.' };
+}
+
+export type ResultadoInforme = { error?: string; wa?: string; gmail?: string; correo?: string; enlace?: string } | null;
+
+// Genera un enlace de descarga del informe (30 días) y arma el mensaje para el contador por WhatsApp y por correo.
+export async function enviarInforme(_: ResultadoInforme, f: FormData): Promise<ResultadoInforme> {
+  const yo = await sesion('central');
+  if (!yo) return { error: 'Tu sesión venció o no tenés permiso. Volvé a ingresar.' };
+  const mes = txt(f, 'mes');
+  if (!esMes(mes)) return { error: 'Elegí un mes válido.' };
+  const c = Object.fromEntries((await q(`select clave, valor from config where clave like 'contador\\_%'`)).map((x) => [x.clave, x.valor]));
+  if (!c.contador_telefono && !c.contador_email) return { error: 'Cargá el celular o el correo del contador.' };
+  const token = randomBytes(24).toString('hex');
+  await q(`delete from informe_enlaces where expira_at < now()`);
+  await q(`insert into informe_enlaces (token_hash, mes, creado_por, expira_at) values ($1, $2, $3, now() + interval '30 days')`, [hashToken(token), mes, yo.id]);
+  const h = await headers();
+  const base = process.env.URL_PUBLICA || `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('x-forwarded-host') ?? h.get('host')}`;
+  const enlace = `${base}/informe/${token}`;
+  const empresa = (await getMarca()).empresa || NOMBRE_APP;
+  const asunto = `Informe mensual de ${nombreMes(mes)} · ${empresa}`;
+  const mensaje = `Hola${c.contador_nombre ? ` ${c.contador_nombre}` : ''}. Te paso el informe mensual de ${nombreMes(mes)} de ${empresa}: recaudación por sucursal y por día, personal (días trabajados, ausencias, licencias y vacaciones), diferencias de caja y correcciones.\n\nSe descarga en Excel desde este enlace, que vale 30 días:\n${enlace}`;
+  const e = encodeURIComponent;
+  return {
+    enlace,
+    wa: c.contador_telefono ? `https://wa.me/${c.contador_telefono}?text=${e(mensaje)}` : undefined,
+    gmail: c.contador_email ? `https://mail.google.com/mail/?view=cm&fs=1&to=${e(c.contador_email)}&su=${e(asunto)}&body=${e(mensaje)}` : undefined,
+    correo: c.contador_email ? `mailto:${c.contador_email}?subject=${e(asunto)}&body=${e(mensaje)}` : undefined,
+  };
 }
 
 export async function activarAcceso(_: Resultado, f: FormData): Promise<Resultado> {

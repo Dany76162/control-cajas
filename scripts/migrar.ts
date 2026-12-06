@@ -20,7 +20,7 @@ async function limpiarSiSePidio() {
   const cli = await pool.connect();
   try {
     await cli.query('begin');
-    await cli.query(`truncate cargas, correcciones, turnos, licencias, feriados, equipos, invitaciones, sesiones restart identity cascade`);
+    await cli.query(`truncate cargas, correcciones, turnos, licencias, feriados, equipos, invitaciones, informe_enlaces, sesiones restart identity cascade`);
     await cli.query(`delete from usuarios where rol <> 'central'`);
     await cli.query(`update usuarios set sucursal_id = null, caja_id = null`);
     await cli.query(`delete from cajas`);

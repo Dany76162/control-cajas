@@ -133,3 +133,11 @@ insert into config (clave, valor)
 -- Tope de arrastre de vacaciones por empleado: número propio, o sin tope. Si no se carga, vale el general.
 alter table usuarios add column if not exists vacaciones_tope int check (vacaciones_tope between 0 and 400);
 alter table usuarios add column if not exists vacaciones_sin_tope boolean not null default false;
+-- Informe mensual para el contador: enlaces de descarga (30 días) para mandarlo por WhatsApp o correo.
+create table if not exists informe_enlaces (
+  token_hash text primary key,
+  mes text not null,
+  creado_por int references usuarios(id),
+  expira_at timestamptz not null,
+  creado_at timestamptz not null default now()
+);
