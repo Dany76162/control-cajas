@@ -21,3 +21,30 @@ export function anioVacaciones(desde: string): number {
 export function diasCorridos(desde: string, hasta: string): number {
   return Math.round((Date.parse(hasta) - Date.parse(desde)) / 86400000) + 1;
 }
+
+export type DatosVacaciones = { fecha_ingreso: string | null; vacaciones_dias: number | null; vacaciones_inicial: number };
+
+// Días que le corresponden a un empleado en un año. Null si no hay datos para saberlo.
+// Antes de su año de ingreso no le corresponde nada; si ingresó en la segunda mitad del año,
+// el proporcional no se calcula (va en el saldo de años anteriores) y cuenta como 0.
+export function correspondeEn(c: DatosVacaciones, anio: number): number | null {
+  if (c.fecha_ingreso && anio < Number(c.fecha_ingreso.slice(0, 4))) return 0;
+  if (c.vacaciones_dias !== null) return c.vacaciones_dias;
+  if (!c.fecha_ingreso) return null;
+  return diasPorAntiguedad(c.fecha_ingreso, anio) ?? 0;
+}
+
+// Saldo de un año con lo que viene de años anteriores. Se acumula a partir del año `desde`:
+// arrastre = saldo inicial + (corresponden - tomados) de cada año entre `desde` y el anterior al consultado.
+// Para años anteriores a `desde` no hay arrastre.
+export function saldoAcumulado(c: DatosVacaciones, tomadosPorAnio: Map<number, number>, desde: number, anio: number) {
+  const corresponden = correspondeEn(c, anio);
+  const usados = tomadosPorAnio.get(anio) ?? 0;
+  let arrastre: number | null = anio >= desde ? c.vacaciones_inicial : null;
+  for (let y = desde; y < anio && arrastre !== null; y++) {
+    const k = correspondeEn(c, y);
+    arrastre = k === null ? null : arrastre + k - (tomadosPorAnio.get(y) ?? 0);
+  }
+  const sinDatos = corresponden === null || (anio >= desde && arrastre === null);
+  return { arrastre, corresponden, usados, saldo: sinDatos ? null : (arrastre ?? 0) + corresponden! - usados };
+}

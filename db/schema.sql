@@ -123,3 +123,10 @@ alter table usuarios add column if not exists vacaciones_dias int check (vacacio
 alter table licencias add column if not exists anio int;
 update licencias set anio = case when extract(month from desde) <= 4 then extract(year from desde)::int - 1 else extract(year from desde)::int end
   where tipo = 'Vacaciones' and anio is null;
+-- Saldo de vacaciones acumulado: año desde el que se acumula y saldo que cada empleado traía de antes.
+alter table usuarios add column if not exists vacaciones_inicial int not null default 0 check (vacaciones_inicial between -200 and 400);
+insert into config (clave, valor)
+  select 'vacaciones_desde', (case when extract(month from now() at time zone 'America/Argentina/Buenos_Aires') <= 4
+    then extract(year from now() at time zone 'America/Argentina/Buenos_Aires') - 1
+    else extract(year from now() at time zone 'America/Argentina/Buenos_Aires') end)::int::text
+  on conflict do nothing;

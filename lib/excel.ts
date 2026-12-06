@@ -80,11 +80,11 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   // Saldo de vacaciones de los años que toca el rango pedido.
   const sv = wb.addWorksheet('Saldo de vacaciones');
   sv.columns = [{ header: 'Año', key: 'anio', width: 8 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'nombre', width: 24 }, { header: 'Ingreso', key: 'ingreso', width: 12 },
-    { header: 'Corresponden', key: 'corresponden', width: 14 }, { header: 'Tomados', key: 'usados', width: 10 }, { header: 'Saldo', key: 'saldo', width: 9 }, { header: 'Observación', key: 'obs', width: 26 }];
+    { header: 'De años anteriores', key: 'arrastre', width: 18 }, { header: 'Corresponden', key: 'corresponden', width: 14 }, { header: 'Tomados', key: 'usados', width: 10 }, { header: 'Saldo', key: 'saldo', width: 9 }, { header: 'Observación', key: 'obs', width: 26 }];
   for (let a = anioVacaciones(desde); a <= anioVacaciones(hasta); a++)
-    for (const c of await calcularSaldos(a))
-      sv.addRow({ anio: a, sucursal: c.sucursal ?? '', nombre: c.nombre, ingreso: c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '', corresponden: c.corresponden, usados: c.usados, saldo: c.saldo,
-        obs: c.corresponden === null ? 'Falta cargar ingreso o días' : c.aMano ? 'Días fijados a mano' : '' });
+    for (const c of (await calcularSaldos(a)).saldos)
+      sv.addRow({ anio: a, sucursal: c.sucursal ?? '', nombre: c.nombre, ingreso: c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '', arrastre: c.arrastre, corresponden: c.corresponden, usados: c.usados, saldo: c.saldo,
+        obs: c.saldo === null ? 'Falta cargar ingreso o días' : c.aMano ? 'Días fijados a mano' : '' });
   for (const h of [ws, tk, pr, sv, res]) {
     h.getRow(1).font = { bold: true };
     h.views = [{ state: 'frozen', ySplit: 1 }];

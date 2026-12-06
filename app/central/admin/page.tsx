@@ -11,7 +11,7 @@ import { guardarSucursal, guardarUsuario, guardarConfig, generarAcceso, crearEqu
 export default async function Admin() {
   await exigir('central');
   const sucs = await q(`select s.*, (select count(*)::int from cajas c where c.sucursal_id = s.id and c.activa) as cajas from sucursales s order by activa desc, nombre`);
-  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso, u.vacaciones_dias, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
+  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso::text, u.vacaciones_dias, u.vacaciones_inicial, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
   const cfg = await getConfig();
   const equipos = await q(`select * from equipos where revocado_at is null and (token_hash is not null or enlace_expira_at > now()) order by creado_at`);
   const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
@@ -35,6 +35,7 @@ export default async function Admin() {
         <div className="pad">
           <FormAccion accion={guardarConfig} boton="Guardar configuración" clase="form rejilla">
             <label htmlFor="cfg-inicial">Cambio inicial con el que abre cada caja ($)<input id="cfg-inicial" name="monto_inicial" inputMode="decimal" defaultValue={String(cfg.monto_inicial)} required /></label>
+            <label htmlFor="cfg-vac-desde">Acumular saldo de vacaciones desde el año<input id="cfg-vac-desde" name="vacaciones_desde" type="number" min={2000} max={2100} defaultValue={cfg.vacaciones_desde} required /></label>
             <label htmlFor="cfg-foto" className="check"><input id="cfg-foto" name="foto_obligatoria" type="checkbox" defaultChecked={cfg.foto_obligatoria} /> Exigir foto en cada ticket</label>
             <label htmlFor="cfg-presente" className="check"><input id="cfg-presente" name="presente_restringido" type="checkbox" defaultChecked={cfg.presente_restringido} /> Marcar presente solo desde equipos habilitados de la sucursal</label>
           </FormAccion>
@@ -99,6 +100,7 @@ export default async function Admin() {
                 {diasCampos(u.id, u.dias)}
                 <label htmlFor={`ui${u.id}`}>Fecha de ingreso<input id={`ui${u.id}`} name="fecha_ingreso" type="date" defaultValue={u.fecha_ingreso ?? ''} /></label>
                 <label htmlFor={`uv${u.id}`}>Días de vacaciones por año (vacío: según antigüedad)<input id={`uv${u.id}`} name="vacaciones_dias" type="number" min={0} max={60} defaultValue={u.vacaciones_dias ?? ''} /></label>
+                <label htmlFor={`uo${u.id}`}>Días de vacaciones que traía al empezar {cfg.vacaciones_desde}<input id={`uo${u.id}`} name="vacaciones_inicial" type="number" min={-200} max={400} defaultValue={u.vacaciones_inicial} /></label>
                 <label htmlFor={`ut${u.id}`}>Celular con WhatsApp<input id={`ut${u.id}`} name="telefono" inputMode="tel" defaultValue={mostrarTelefono(u.telefono)} placeholder="11 5555-1234" /></label>
                 <label htmlFor={`up${u.id}`}>Contraseña nueva (opcional)<input id={`up${u.id}`} name="password" type="password" autoComplete="new-password" minLength={8} /></label>
                 <label htmlFor={`ua${u.id}`} className="check"><input id={`ua${u.id}`} name="activo" type="checkbox" defaultChecked={u.activo} /> Activo</label>
@@ -115,6 +117,7 @@ export default async function Admin() {
               {diasCampos('nuevo', null)}
               <label htmlFor="ui-nuevo">Fecha de ingreso<input id="ui-nuevo" name="fecha_ingreso" type="date" /></label>
               <label htmlFor="uv-nuevo">Días de vacaciones por año (vacío: según antigüedad)<input id="uv-nuevo" name="vacaciones_dias" type="number" min={0} max={60} /></label>
+              <label htmlFor="uo-nuevo">Días de vacaciones que traía al empezar {cfg.vacaciones_desde}<input id="uo-nuevo" name="vacaciones_inicial" type="number" min={-200} max={400} defaultValue={0} /></label>
               <label htmlFor="ut-nuevo">Celular con WhatsApp<input id="ut-nuevo" name="telefono" inputMode="tel" placeholder="11 5555-1234" /></label>
               <label htmlFor="up-nuevo">Contraseña (vacía si le mandás el acceso por WhatsApp)<input id="up-nuevo" name="password" type="password" autoComplete="new-password" minLength={8} /></label>
               <label htmlFor="ur-nuevo">Rol<select id="ur-nuevo" name="rol" defaultValue="cajero"><option value="cajero">Cajero</option><option value="central">Central</option></select></label>

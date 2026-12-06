@@ -226,20 +226,29 @@ try {
   await m.click('button:has-text("Cargar")');
   await m.waitForSelector('text=Vacaciones de Cajero 1-4 cargada');
   const filaSaldo = async () => (await m.locator('table.saldos tr', { hasText: 'Cajero 1-4' }).innerText()).replace(/\s+/g, ' ');
-  assert.match(await filaSaldo(), new RegExp(`01/03/${anioV - 6} 21 5 16$`)); ok('saldo de vacaciones: 21 días por antigüedad, 5 tomados, quedan 16');
-  assert.match((await m.locator('table.saldos tr', { hasText: 'Cajero 1-5' }).innerText()).replace(/\s+/g, ' '), /Falta cargar 0 —$/); ok('sin fecha de ingreso avisa que falta cargar');
+  assert.match(await filaSaldo(), new RegExp(`01/03/${anioV - 6} 0 21 5 16$`)); ok('saldo de vacaciones: 21 días por antigüedad, 5 tomados, quedan 16');
+  assert.match((await m.locator('table.saldos tr', { hasText: 'Cajero 1-5' }).innerText()).replace(/\s+/g, ' '), /— 0 Falta cargar 0 —$/); ok('sin fecha de ingreso avisa que falta cargar');
   await m.goto(BASE + '/central/admin');
   await c14.locator('summary').click();
   await c14.locator('input[name=vacaciones_dias]').fill('3');
   await c14.locator('button:has-text("Guardar")').click();
   await c14.locator('text=Usuario guardado').waitFor();
   await m.goto(`${BASE}/central/licencias?anio=${anioV}`);
-  assert.match(await filaSaldo(), /3 · fijado a mano 5 -2$/); ok('días fijados a mano: reemplazan la escala y el saldo puede quedar negativo');
+  assert.match(await filaSaldo(), / 0 3 · fijado a mano 5 -2$/); ok('días fijados a mano: reemplazan la escala y el saldo puede quedar negativo');
   const xs = new ExcelJS.Workbook(); await xs.xlsx.load(await (await m.context().request.get(`${BASE}/central/exportar?desde=${hoy}&hasta=${hoy}`)).body());
-  const filasSaldo = []; xs.getWorksheet('Saldo de vacaciones').eachRow((r) => filasSaldo.push([1, 3, 5, 6, 7, 8].map((i) => r.getCell(i).value ?? '').join('|')));
-  assert.ok(filasSaldo.includes(`${anioV}|Cajero 1-4|3|5|-2|Días fijados a mano`)); assert.ok(filasSaldo.includes(`${anioV}|Cajero 1-5||0||Falta cargar ingreso o días`)); assert.equal(filasSaldo.length, 49); ok('Excel: hoja con el saldo de vacaciones de cada empleado');
+  const filasSaldo = []; xs.getWorksheet('Saldo de vacaciones').eachRow((r) => filasSaldo.push([1, 3, 5, 6, 7, 8, 9].map((i) => r.getCell(i).value ?? '').join('|')));
+  assert.ok(filasSaldo.includes(`${anioV}|Cajero 1-4|0|3|5|-2|Días fijados a mano`)); assert.ok(filasSaldo.includes(`${anioV}|Cajero 1-5|0||0||Falta cargar ingreso o días`)); assert.equal(filasSaldo.length, 49); ok('Excel: hoja con el saldo de vacaciones de cada empleado');
   await m.goto(`${BASE}/central/licencias?anio=${anioV - 1}`);
-  assert.match(await filaSaldo(), / 3 · fijado a mano 0 3$/); ok('el saldo se consulta por año');
+  assert.match(await filaSaldo(), / — 3 · fijado a mano 0 3$/); ok('el saldo se consulta por año');
+  await m.goto(`${BASE}/central/licencias?anio=${anioV + 1}`);
+  assert.match(await filaSaldo(), / -2 3 · fijado a mano 0 1$/); ok('el saldo pasa al año siguiente, también si quedó negativo');
+  await m.goto(BASE + '/central/admin');
+  await c14.locator('summary').click();
+  await c14.locator('input[name=vacaciones_inicial]').fill('10');
+  await c14.locator('button:has-text("Guardar")').click();
+  await c14.locator('text=Usuario guardado').waitFor();
+  await m.goto(`${BASE}/central/licencias?anio=${anioV + 1}`);
+  assert.match(await filaSaldo(), / 8 3 · fijado a mano 0 11$/); ok('los días que traía de antes se suman al acumulado');
   await m.goto(BASE + '/central');
 
   // Corrección
