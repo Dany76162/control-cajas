@@ -3,6 +3,8 @@ import { q, TICKETS_SQL } from './db';
 import { hora, hoyAR, fechaCorta } from './fecha';
 import { estadoTurno, recaudado, diferencia, type Turno } from './estado';
 import { trabaja } from './dias';
+import { anioVacaciones } from './vacaciones';
+import { calcularSaldos } from './saldos';
 
 // Arma el Excel de un rango de fechas: turnos, tickets, presentismo y resumen por sucursal.
 export async function construirExcel(desde: string, hasta: string): Promise<Buffer> {
@@ -75,7 +77,15 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
     grupos.set(k, g);
   }
   for (const g of grupos.values()) res.addRow(g);
-  for (const h of [ws, tk, pr, res]) {
+  // Saldo de vacaciones de los años que toca el rango pedido.
+  const sv = wb.addWorksheet('Saldo de vacaciones');
+  sv.columns = [{ header: 'Año', key: 'anio', width: 8 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'nombre', width: 24 }, { header: 'Ingreso', key: 'ingreso', width: 12 },
+    { header: 'Corresponden', key: 'corresponden', width: 14 }, { header: 'Tomados', key: 'usados', width: 10 }, { header: 'Saldo', key: 'saldo', width: 9 }, { header: 'Observación', key: 'obs', width: 26 }];
+  for (let a = anioVacaciones(desde); a <= anioVacaciones(hasta); a++)
+    for (const c of await calcularSaldos(a))
+      sv.addRow({ anio: a, sucursal: c.sucursal ?? '', nombre: c.nombre, ingreso: c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '', corresponden: c.corresponden, usados: c.usados, saldo: c.saldo,
+        obs: c.corresponden === null ? 'Falta cargar ingreso o días' : c.aMano ? 'Días fijados a mano' : '' });
+  for (const h of [ws, tk, pr, sv, res]) {
     h.getRow(1).font = { bold: true };
     h.views = [{ state: 'frozen', ySplit: 1 }];
   }

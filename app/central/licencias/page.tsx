@@ -2,7 +2,8 @@ import { exigir } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { hoyAR, fechaCorta } from '@/lib/fecha';
 import { TIPOS_LICENCIA } from '@/lib/licencias';
-import { diasPorAntiguedad, anioVacaciones, diasCorridos } from '@/lib/vacaciones';
+import { anioVacaciones } from '@/lib/vacaciones';
+import { calcularSaldos } from '@/lib/saldos';
 import { FormAccion } from '@/componentes/FormAccion';
 import { guardarLicencia, quitarLicencia, guardarFeriado, quitarFeriado } from '../../acciones';
 
@@ -17,12 +18,7 @@ export default async function Licencias({ searchParams }: { searchParams: Promis
      left join sucursales s on s.id = u.sucursal_id where l.hasta >= ($1::date - 60) order by l.desde desc, u.nombre`, [hoy]);
   const feriados = await q(`select f.id, f.fecha::text, f.nombre, s.nombre as sucursal from feriados f left join sucursales s on s.id = f.sucursal_id where f.fecha >= ($1::date - 60) order by f.fecha, s.nombre nulls first`, [hoy]);
   const sucs = await q(`select id, nombre from sucursales where activa order by nombre`);
-  const tomadas = await q(`select usuario_id, desde::text, hasta::text from licencias where tipo = 'Vacaciones' and anio = $1`, [anio]);
-  const saldos = cajeros.map((c) => {
-    const corresponden: number | null = c.vacaciones_dias ?? diasPorAntiguedad(c.fecha_ingreso, anio);
-    const usados = tomadas.filter((t) => t.usuario_id === c.id).reduce((a, t) => a + diasCorridos(t.desde, t.hasta), 0);
-    return { ...c, corresponden, usados, saldo: corresponden === null ? null : corresponden - usados, aMano: c.vacaciones_dias !== null };
-  });
+  const saldos = await calcularSaldos(anio);
   const fila = (l: any) => (
     <tr key={l.id}>
       <td>{l.nombre}<span className="tenue"> · {l.sucursal ?? 'sin sucursal'}</span></td>
@@ -91,7 +87,7 @@ export default async function Licencias({ searchParams }: { searchParams: Promis
             </table>
           </div>
         )}
-        <p className="ayuda pad" style={{ borderTop: '1px solid var(--line)' }}>Días corridos. Sin días fijados a mano, se usa la escala por antigüedad al 31/12/{anio}: 14, 21, 28 o 35 días. "Falta cargar": no tiene fecha de ingreso, o ingresó después del 30/06/{anio} y le corresponde un proporcional que se fija a mano en Administración.</p>
+        <p className="ayuda pad" style={{ borderTop: '1px solid var(--line)' }}>Días corridos. También sale en el Excel. Sin días fijados a mano, se usa la escala por antigüedad al 31/12/{anio}: 14, 21, 28 o 35 días. "Falta cargar": no tiene fecha de ingreso, o ingresó después del 30/06/{anio} y le corresponde un proporcional que se fija a mano en Administración.</p>
       </section>
       {grupos.map(([titulo, filas]) => (
         <section className="panel" key={titulo}>
