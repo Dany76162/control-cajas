@@ -130,3 +130,6 @@ table.asist tr:first-child th{border-top:0}
 table.asist .btn{padding:5px 10px;font-size:14px}
 table.asist.feriados tr:first-child th{border-top:1px solid var(--line)}
 .aviso.info{background:var(--accent-soft);color:var(--ink)}
+.ph.fila-titulo{align-items:center}
+table.asist.saldos tr:first-child th{border-top:0}
+b.err{color:var(--crit)}

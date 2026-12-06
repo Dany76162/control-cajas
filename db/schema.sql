@@ -117,3 +117,9 @@ alter table feriados add column if not exists sucursal_id int references sucursa
 alter table feriados drop constraint if exists feriados_pkey;
 alter table feriados add column if not exists id serial;
 create unique index if not exists feriados_unico on feriados (fecha, coalesce(sucursal_id, 0));
+-- Saldo de vacaciones: fecha de ingreso, días por año (si se fijan a mano) y año al que corresponde cada período.
+alter table usuarios add column if not exists fecha_ingreso date;
+alter table usuarios add column if not exists vacaciones_dias int check (vacaciones_dias between 0 and 60);
+alter table licencias add column if not exists anio int;
+update licencias set anio = case when extract(month from desde) <= 4 then extract(year from desde)::int - 1 else extract(year from desde)::int end
+  where tipo = 'Vacaciones' and anio is null;

@@ -2,22 +2,31 @@ import { exigir } from '@/lib/auth';
 import { q } from '@/lib/db';
 import { hoyAR, fechaCorta } from '@/lib/fecha';
 import { TIPOS_LICENCIA } from '@/lib/licencias';
+import { diasPorAntiguedad, anioVacaciones, diasCorridos } from '@/lib/vacaciones';
 import { FormAccion } from '@/componentes/FormAccion';
 import { guardarLicencia, quitarLicencia, guardarFeriado, quitarFeriado } from '../../acciones';
 
-export default async function Licencias() {
+export default async function Licencias({ searchParams }: { searchParams: Promise<{ anio?: string }> }) {
   await exigir('central');
   const hoy = hoyAR();
-  const cajeros = await q(`select u.id, u.nombre, s.nombre as sucursal from usuarios u left join sucursales s on s.id = u.sucursal_id where u.rol = 'cajero' and u.activo order by s.nombre nulls last, u.nombre`);
+  const pedido = Number((await searchParams).anio);
+  const anio = Number.isInteger(pedido) && pedido >= 2000 && pedido <= 2100 ? pedido : anioVacaciones(hoy);
+  const cajeros = await q(`select u.id, u.nombre, u.fecha_ingreso::text, u.vacaciones_dias, s.nombre as sucursal from usuarios u left join sucursales s on s.id = u.sucursal_id where u.rol = 'cajero' and u.activo order by s.nombre nulls last, u.nombre`);
   const lic = await q(
-    `select l.id, l.tipo, l.desde::text, l.hasta::text, l.nota, u.nombre, s.nombre as sucursal from licencias l join usuarios u on u.id = l.usuario_id
+    `select l.id, l.tipo, l.anio, l.desde::text, l.hasta::text, l.nota, u.nombre, s.nombre as sucursal from licencias l join usuarios u on u.id = l.usuario_id
      left join sucursales s on s.id = u.sucursal_id where l.hasta >= ($1::date - 60) order by l.desde desc, u.nombre`, [hoy]);
   const feriados = await q(`select f.id, f.fecha::text, f.nombre, s.nombre as sucursal from feriados f left join sucursales s on s.id = f.sucursal_id where f.fecha >= ($1::date - 60) order by f.fecha, s.nombre nulls first`, [hoy]);
   const sucs = await q(`select id, nombre from sucursales where activa order by nombre`);
+  const tomadas = await q(`select usuario_id, desde::text, hasta::text from licencias where tipo = 'Vacaciones' and anio = $1`, [anio]);
+  const saldos = cajeros.map((c) => {
+    const corresponden: number | null = c.vacaciones_dias ?? diasPorAntiguedad(c.fecha_ingreso, anio);
+    const usados = tomadas.filter((t) => t.usuario_id === c.id).reduce((a, t) => a + diasCorridos(t.desde, t.hasta), 0);
+    return { ...c, corresponden, usados, saldo: corresponden === null ? null : corresponden - usados, aMano: c.vacaciones_dias !== null };
+  });
   const fila = (l: any) => (
     <tr key={l.id}>
       <td>{l.nombre}<span className="tenue"> · {l.sucursal ?? 'sin sucursal'}</span></td>
-      <td>{l.tipo}</td>
+      <td>{l.tipo}{l.anio ? <span className="tenue"> · de {l.anio}</span> : null}</td>
       <td>{l.desde === l.hasta ? fechaCorta(l.desde) : `${fechaCorta(l.desde)} al ${fechaCorta(l.hasta)}`}</td>
       <td>{l.nota ?? '—'}</td>
       <td>
@@ -51,9 +60,38 @@ export default async function Licencias() {
             <label htmlFor="lic-tipo">Tipo<select id="lic-tipo" name="tipo" defaultValue={TIPOS_LICENCIA[0]}>{TIPOS_LICENCIA.map((t) => <option key={t}>{t}</option>)}</select></label>
             <label htmlFor="lic-desde">Desde<input id="lic-desde" name="desde" type="date" defaultValue={hoy} required /></label>
             <label htmlFor="lic-hasta">Hasta (incluido)<input id="lic-hasta" name="hasta" type="date" defaultValue={hoy} required /></label>
+            <label htmlFor="lic-anio">Año al que corresponden (solo vacaciones)<input id="lic-anio" name="anio" type="number" min={2000} max={2100} placeholder="Automático" /></label>
             <label htmlFor="lic-nota">Nota (opcional)<input id="lic-nota" name="nota" maxLength={200} placeholder="Ej.: presentó certificado" /></label>
           </FormAccion>
         </div>
+      </section>
+      <section className="panel">
+        <div className="ph fila-titulo">
+          <h2>Saldo de vacaciones {anio}</h2>
+          <form method="get" className="en-linea">
+            <label htmlFor="saldo-anio">Año<input id="saldo-anio" name="anio" type="number" min={2000} max={2100} defaultValue={anio} style={{ width: 100 }} /></label>
+            <button className="btn sec">Ver</button>
+          </form>
+        </div>
+        {saldos.length === 0 ? <p className="vacio">No hay empleados cargados.</p> : (
+          <div className="scroll">
+            <table className="asist saldos">
+              <thead><tr><th>Empleado</th><th>Ingreso</th><th className="num">Corresponden</th><th className="num">Tomados</th><th className="num">Saldo</th></tr></thead>
+              <tbody>
+                {saldos.map((c) => (
+                  <tr key={c.id}>
+                    <td>{c.nombre}<span className="tenue"> · {c.sucursal ?? 'sin sucursal'}</span></td>
+                    <td>{c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '—'}</td>
+                    <td className="num">{c.corresponden === null ? <span className="pill warn">Falta cargar</span> : <>{c.corresponden}{c.aMano && <span className="tenue"> · fijado a mano</span>}</>}</td>
+                    <td className="num">{c.usados}</td>
+                    <td className="num">{c.saldo === null ? '—' : <b className={c.saldo < 0 ? 'err' : ''}>{c.saldo}</b>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="ayuda pad" style={{ borderTop: '1px solid var(--line)' }}>Días corridos. Sin días fijados a mano, se usa la escala por antigüedad al 31/12/{anio}: 14, 21, 28 o 35 días. "Falta cargar": no tiene fecha de ingreso, o ingresó después del 30/06/{anio} y le corresponde un proporcional que se fija a mano en Administración.</p>
       </section>
       {grupos.map(([titulo, filas]) => (
         <section className="panel" key={titulo}>

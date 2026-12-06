@@ -180,7 +180,7 @@ try {
   assert.ok(estados.includes('Cajero 1-4:Vacaciones')); assert.ok(!estados.some((e) => e.startsWith('Cajero 1-3:'))); ok('Excel: la licencia figura con su tipo y el franco no aparece como ausencia');
   await m.goto(BASE + '/central/licencias');
   await m.locator('tr', { hasText: 'Cajero 1-4' }).locator('button:has-text("Quitar")').click();
-  await m.waitForFunction(() => !document.querySelector('table'));
+  await m.locator('table.asist:not(.saldos):not(.feriados) tr', { hasText: 'Cajero 1-4' }).waitFor({ state: 'detached' });
   await m.goto(BASE + '/central/presentismo');
   assert.match((await texto(m)).replace(/\s+/g, ' '), /Sin marcar 44 /); ok('al quitar la licencia vuelve a contar');
 
@@ -209,6 +209,34 @@ try {
   await m.goto(BASE + '/central/licencias');
   await m.locator('tr', { hasText: 'Fiesta patronal' }).locator('button:has-text("Quitar")').click();
   await m.waitForSelector('text=Ningún feriado cargado');
+
+  // Saldo de vacaciones
+  const [hy, hm] = hoy.split('-').map(Number);
+  const anioV = hm <= 4 ? hy - 1 : hy;
+  const mas4 = new Date(Date.parse(hoy) + 4 * 86400000).toISOString().slice(0, 10);
+  await m.goto(BASE + '/central/admin');
+  const c14 = m.locator('details.item:has(> summary:has-text("Cajero 1-4 ·"))');
+  await c14.locator('summary').click();
+  await c14.locator('input[name=fecha_ingreso]').fill(`${anioV - 6}-03-01`);
+  await c14.locator('button:has-text("Guardar")').click();
+  await c14.locator('text=Usuario guardado').waitFor();
+  await m.goto(BASE + '/central/licencias');
+  await m.selectOption('#lic-usuario', { label: 'Cajero 1-4 · Sucursal 1' });
+  await m.fill('#lic-hasta', mas4);
+  await m.click('button:has-text("Cargar")');
+  await m.waitForSelector('text=Vacaciones de Cajero 1-4 cargada');
+  const filaSaldo = async () => (await m.locator('table.saldos tr', { hasText: 'Cajero 1-4' }).innerText()).replace(/\s+/g, ' ');
+  assert.match(await filaSaldo(), new RegExp(`01/03/${anioV - 6} 21 5 16$`)); ok('saldo de vacaciones: 21 días por antigüedad, 5 tomados, quedan 16');
+  assert.match((await m.locator('table.saldos tr', { hasText: 'Cajero 1-5' }).innerText()).replace(/\s+/g, ' '), /Falta cargar 0 —$/); ok('sin fecha de ingreso avisa que falta cargar');
+  await m.goto(BASE + '/central/admin');
+  await c14.locator('summary').click();
+  await c14.locator('input[name=vacaciones_dias]').fill('3');
+  await c14.locator('button:has-text("Guardar")').click();
+  await c14.locator('text=Usuario guardado').waitFor();
+  await m.goto(`${BASE}/central/licencias?anio=${anioV}`);
+  assert.match(await filaSaldo(), /3 · fijado a mano 5 -2$/); ok('días fijados a mano: reemplazan la escala y el saldo puede quedar negativo');
+  await m.goto(`${BASE}/central/licencias?anio=${anioV - 1}`);
+  assert.match(await filaSaldo(), / 3 · fijado a mano 0 3$/); ok('el saldo se consulta por año');
   await m.goto(BASE + '/central');
 
   // Corrección

@@ -7,6 +7,7 @@ import { createHash } from 'crypto';
 import { normalizarTelefono } from '@/lib/telefono';
 import { cookies } from 'next/headers';
 import { TIPOS_LICENCIA } from '@/lib/licencias';
+import { anioVacaciones } from '@/lib/vacaciones';
 import { esFecha } from '@/lib/fecha';
 import { COOKIE_EQUIPO, hashEquipo, equipoActual } from '@/lib/equipo';
 import { revalidatePath } from 'next/cache';
@@ -284,6 +285,10 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
     if (!c) return { error: 'Esa caja no existe o está dada de baja.' };
     suc = c.sucursal_id; // la caja asignada define la sucursal
   }
+  const ingreso = txt(f, 'fecha_ingreso') || null, vacRaw = txt(f, 'vacaciones_dias');
+  if (ingreso && !esFecha(ingreso)) return { error: 'La fecha de ingreso no es válida.' };
+  const vac = vacRaw === '' ? null : Number(vacRaw);
+  if (vac !== null && (!Number.isInteger(vac) || vac < 0 || vac > 60)) return { error: 'Los días de vacaciones por año van de 0 a 60.' };
   const marcados = [1, 2, 3, 4, 5, 6, 7].filter((d) => f.get(`dia${d}`) === 'on');
   if (rol === 'cajero' && marcados.length === 0) return { error: 'Marcá al menos un día de trabajo.' };
   const dias = rol === 'cajero' && marcados.length < 7 ? marcados : null;
@@ -295,7 +300,7 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
     if (id) {
       const activo = f.get('activo') === 'on';
       if (id === yo.id && (!activo || rol !== 'central')) return { error: 'No podés darte de baja ni sacarte el rol de central a vos mismo.' };
-      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6, telefono=$7, dias=$8 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja, telefono, dias]);
+      await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6, telefono=$7, dias=$8, fecha_ingreso=$9, vacaciones_dias=$10 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja, telefono, dias, ingreso, vac]);
       if (pass) await q(`update usuarios set password_hash=$2 where id=$1`, [id, await bcrypt.hash(pass, 10)]);
       if (!activo || pass) await q(`delete from sesiones where usuario_id = $1 and usuario_id <> $2`, [id, yo.id]);
       listo();
@@ -303,7 +308,7 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
     }
     if (!/^[a-z0-9._-]{3,30}$/.test(usuario)) return { error: 'El usuario lleva de 3 a 30 letras o números, sin espacios.' };
     if (!pass && !telefono) return { error: 'Escribí una contraseña, o cargá el celular para mandarle el acceso por WhatsApp.' };
-    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id, telefono, dias) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [nombre, usuario, await bcrypt.hash(pass || randomBytes(24).toString('hex'), 10), rol, rol === 'cajero' ? suc : null, caja, telefono, dias]);
+    await q(`insert into usuarios (nombre, usuario, password_hash, rol, sucursal_id, caja_id, telefono, dias, fecha_ingreso, vacaciones_dias) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [nombre, usuario, await bcrypt.hash(pass || randomBytes(24).toString('hex'), 10), rol, rol === 'cajero' ? suc : null, caja, telefono, dias, ingreso, vac]);
   } catch (e: any) {
     if (e.code === '23505') return { error: 'Ese nombre de usuario ya existe. Elegí otro.' };
     throw e;
@@ -405,8 +410,14 @@ export async function guardarLicencia(_: Resultado, f: FormData): Promise<Result
   const [u] = await q(`select nombre from usuarios where id = $1 and rol = 'cajero'`, [usuario]);
   if (!u) return { error: 'Ese empleado no existe.' };
   const [pisa] = await q(`select tipo, desde::text, hasta::text from licencias where usuario_id = $1 and desde <= $3 and hasta >= $2`, [usuario, desde, hasta]);
+  const anioRaw = txt(f, 'anio');
+  let anio: number | null = null;
+  if (tipo === 'Vacaciones') {
+    anio = anioRaw === '' ? anioVacaciones(desde) : Number(anioRaw);
+    if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) return { error: 'El año al que corresponden las vacaciones no es válido.' };
+  }
   if (pisa) return { error: `${u.nombre} ya tiene cargado "${pisa.tipo}" en esas fechas. Quitá ese período antes de cargar otro.` };
-  await q(`insert into licencias (usuario_id, tipo, desde, hasta, nota, creado_por) values ($1,$2,$3,$4,$5,$6)`, [usuario, tipo, desde, hasta, nota || null, yo.id]);
+  await q(`insert into licencias (usuario_id, tipo, desde, hasta, nota, creado_por, anio) values ($1,$2,$3,$4,$5,$6,$7)`, [usuario, tipo, desde, hasta, nota || null, yo.id, anio]);
   listo();
   return { ok: `${tipo} de ${u.nombre} cargada.` };
 }
