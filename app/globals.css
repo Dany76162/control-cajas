@@ -128,3 +128,5 @@ table.asist tr:first-child th{border-top:0}
 .dias{grid-column:1/-1;border:1px solid var(--line);border-radius:6px;margin:0;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 18px}
 .dias legend{font-size:13px;font-weight:600;color:var(--muted);padding:0 4px}
 table.asist .btn{padding:5px 10px;font-size:14px}
+table.asist.feriados tr:first-child th{border-top:1px solid var(--line)}
+.aviso.info{background:var(--accent-soft);color:var(--ink)}

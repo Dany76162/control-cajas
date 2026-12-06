@@ -3,7 +3,7 @@ import { q } from '@/lib/db';
 import { hoyAR, fechaCorta } from '@/lib/fecha';
 import { TIPOS_LICENCIA } from '@/lib/licencias';
 import { FormAccion } from '@/componentes/FormAccion';
-import { guardarLicencia, quitarLicencia } from '../../acciones';
+import { guardarLicencia, quitarLicencia, guardarFeriado, quitarFeriado } from '../../acciones';
 
 export default async function Licencias() {
   await exigir('central');
@@ -12,6 +12,7 @@ export default async function Licencias() {
   const lic = await q(
     `select l.id, l.tipo, l.desde::text, l.hasta::text, l.nota, u.nombre, s.nombre as sucursal from licencias l join usuarios u on u.id = l.usuario_id
      left join sucursales s on s.id = u.sucursal_id where l.hasta >= ($1::date - 60) order by l.desde desc, u.nombre`, [hoy]);
+  const feriados = await q(`select fecha::text, nombre from feriados where fecha >= ($1::date - 60) order by fecha`, [hoy]);
   const fila = (l: any) => (
     <tr key={l.id}>
       <td>{l.nombre}<span className="tenue"> · {l.sucursal ?? 'sin sucursal'}</span></td>
@@ -33,11 +34,11 @@ export default async function Licencias() {
   return (
     <div className="col">
       <div>
-        <h1>Vacaciones y licencias</h1>
-        <p className="sub">En los días cargados acá, el empleado no cuenta como ausente en el presentismo.</p>
+        <h1>Licencias y feriados</h1>
+        <p className="sub">En los días cargados acá, los empleados no cuentan como ausentes en el presentismo.</p>
       </div>
       <section className="panel">
-        <h2 className="ph">Cargar un período</h2>
+        <h2 className="ph">Cargar vacaciones o licencia de un empleado</h2>
         <div className="pad">
           <FormAccion accion={guardarLicencia} boton="Cargar" clase="form rejilla">
             <label htmlFor="lic-usuario">Empleado
@@ -66,6 +67,30 @@ export default async function Licencias() {
           )}
         </section>
       ))}
+      <section className="panel">
+        <h2 className="ph">Feriados</h2>
+        <div className="pad">
+          <FormAccion accion={guardarFeriado} boton="Cargar feriado" clase="form rejilla">
+            <label htmlFor="fer-fecha">Fecha<input id="fer-fecha" name="fecha" type="date" defaultValue={hoy} required /></label>
+            <label htmlFor="fer-nombre">Nombre<input id="fer-nombre" name="nombre" maxLength={80} placeholder="Ej.: Navidad" required /></label>
+          </FormAccion>
+        </div>
+        {feriados.length === 0 ? <p className="vacio" style={{ borderTop: '1px solid var(--line)' }}>Ningún feriado cargado.</p> : (
+          <div className="scroll">
+            <table className="asist feriados">
+              <thead><tr><th>Fecha</th><th>Nombre</th><th></th></tr></thead>
+              <tbody>
+                {feriados.map((f) => (
+                  <tr key={f.fecha}>
+                    <td>{fechaCorta(f.fecha)}{f.fecha === hoy && <span className="tenue"> · hoy</span>}</td><td>{f.nombre}</td>
+                    <td><FormAccion accion={quitarFeriado} boton="Quitar" secundario clase="en-linea"><input type="hidden" name="fecha" value={f.fecha} /></FormAccion></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

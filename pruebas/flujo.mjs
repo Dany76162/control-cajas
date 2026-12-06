@@ -183,6 +183,22 @@ try {
   await m.waitForFunction(() => !document.querySelector('table'));
   await m.goto(BASE + '/central/presentismo');
   assert.match((await texto(m)).replace(/\s+/g, ' '), /Sin marcar 44 /); ok('al quitar la licencia vuelve a contar');
+
+  // Feriados
+  await m.goto(BASE + '/central/licencias');
+  await m.fill('#fer-nombre', 'Día de prueba'); await m.click('button:has-text("Cargar feriado")');
+  await m.waitForSelector('td:has-text("Día de prueba")');
+  await m.goto(BASE + '/central/presentismo');
+  t = (await texto(m)).replace(/\s+/g, ' ');
+  assert.match(t, /Feriado: Día de prueba\./); assert.match(t, /Sin marcar 0 /); assert.match(t, /Cajero 1-5 — — — Feriado/); assert.match(t, /Cajero 1-3 — — — Franco/); ok('feriado: nadie cuenta como faltante y los presentes siguen figurando');
+  const xf = new ExcelJS.Workbook(); await xf.xlsx.load(await (await m.context().request.get(`${BASE}/central/exportar?desde=${hoy}&hasta=${hoy}`)).body());
+  const ef = []; xf.getWorksheet('Presentismo').eachRow((r) => ef.push(`${r.getCell(3).value}:${r.getCell(6).value}`));
+  assert.ok(ef.includes('Cajero 1-5:Feriado: Día de prueba')); assert.ok(!ef.some((e) => e.endsWith(':Sin marcar'))); ok('Excel: el feriado figura en lugar de la ausencia');
+  await m.goto(BASE + '/central/licencias');
+  await m.locator('tr', { hasText: 'Día de prueba' }).locator('button:has-text("Quitar")').click();
+  await m.waitForSelector('text=Ningún feriado cargado');
+  await m.goto(BASE + '/central/presentismo');
+  assert.match((await texto(m)).replace(/\s+/g, ' '), /Sin marcar 44 /); ok('al quitar el feriado vuelve a contar');
   await m.goto(BASE + '/central');
 
   // Corrección

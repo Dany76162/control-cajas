@@ -20,7 +20,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   <nav>
                     <Link href="/central">Panel</Link>
                     <Link href="/central/presentismo">Presentismo</Link>
-                    <Link href="/central/licencias">Licencias</Link>
+                    <Link href="/central/licencias">Licencias y feriados</Link>
                     <Link href="/central/admin">Administración</Link>
                   </nav>
                 )}

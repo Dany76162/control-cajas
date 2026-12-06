@@ -12,7 +12,7 @@ export default async function Presentismo({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const fecha = esFecha(sp.fecha) && sp.fecha <= hoy ? sp.fecha : hoy;
   const esHoy = fecha === hoy;
-  const [sucs, turnos, cajeros, licencias] = await Promise.all([
+  const [sucs, turnos, cajeros, licencias, feriados] = await Promise.all([
     q(`select * from sucursales s where activa or exists (select 1 from turnos t where t.sucursal_id = s.id and t.fecha = $1) order by nombre`, [fecha]),
     q(`select t.usuario_id, t.sucursal_id, t.presente_at, t.cierre_at, c.numero, u.nombre, u.dias, u.sucursal_id as habitual_id, h.nombre as habitual
        from turnos t join usuarios u on u.id = t.usuario_id left join cajas c on c.id = t.caja_id left join sucursales h on h.id = u.sucursal_id
@@ -20,6 +20,7 @@ export default async function Presentismo({ searchParams }: { searchParams: Prom
     q(`select id, nombre, sucursal_id, dias from usuarios where rol = 'cajero' and activo and sucursal_id is not null
        and (creado_at at time zone 'America/Argentina/Buenos_Aires')::date <= $1 order by nombre`, [fecha]),
     q(`select usuario_id, tipo from licencias where desde <= $1 and hasta >= $1`, [fecha]),
+    q(`select nombre from feriados where fecha = $1`, [fecha]),
   ]);
   const lic = new Map<number, string>(licencias.map((l) => [l.usuario_id, l.tipo]));
   const vinieron = new Map<number, string[]>(); // usuario -> sucursales donde marcó
@@ -36,7 +37,10 @@ export default async function Presentismo({ searchParams }: { searchParams: Prom
   }
   const totalPresentes = vinieron.size;
   const conLicencia = cajeros.filter((c) => !vinieron.has(c.id) && lic.has(c.id));
-  const sinMarcar = cajeros.filter((c) => !vinieron.has(c.id) && !lic.has(c.id) && trabaja(c.dias, fecha));
+  const feriado: string | null = feriados[0]?.nombre ?? null;
+  const leTocaba = cajeros.filter((c) => !vinieron.has(c.id) && !lic.has(c.id) && trabaja(c.dias, fecha));
+  const sinMarcar = feriado ? [] : leTocaba;
+  const porFeriado = feriado ? leTocaba : [];
   const francos = cajeros.filter((c) => !vinieron.has(c.id) && !lic.has(c.id) && !trabaja(c.dias, fecha));
 
   return (
@@ -52,6 +56,7 @@ export default async function Presentismo({ searchParams }: { searchParams: Prom
           <button className="btn sec">Ver</button>
         </form>
       </div>
+      {feriado && <div className="aviso info" role="status"><b>Feriado: {feriado}.</b> Quienes no marcaron no cuentan como ausentes.</div>}
       <div className="tiles">
         <div className="tile main"><div className="k">Marcaron presente</div><div className="v">{totalPresentes}</div><div className="nota">Empleados con presente en el día</div></div>
         <div className="tile"><div className="k">{esHoy ? 'Sin marcar' : 'Ausentes'}</div><div className={`v ${sinMarcar.length ? 'crit' : 'ok'}`}>{sinMarcar.length}</div><div className="nota">Les tocaba trabajar y no marcaron en ninguna sucursal</div></div>
@@ -63,11 +68,12 @@ export default async function Presentismo({ searchParams }: { searchParams: Prom
         const faltan = sinMarcar.filter((c) => c.sucursal_id === s.id);
         const libres = francos.filter((c) => c.sucursal_id === s.id);
         const deLicencia = conLicencia.filter((c) => c.sucursal_id === s.id);
+        const deFeriado = porFeriado.filter((c) => c.sucursal_id === s.id);
         const enOtra = cajeros.filter((c) => c.sucursal_id === s.id && vinieron.has(c.id) && !porSuc.get(s.id)?.has(c.id));
         return (
           <section className="panel" key={s.id}>
             <h2 className="ph">{s.nombre} <span className="tenue" style={{ fontWeight: 400 }}>· {s.direccion}, {s.localidad} · {filas.length} presente{filas.length === 1 ? '' : 's'}{faltan.length ? `, ${faltan.length} ${esHoy ? 'sin marcar' : faltan.length === 1 ? 'ausente' : 'ausentes'}` : ''}{libres.length ? `, ${libres.length} de franco` : ''}{deLicencia.length ? `, ${deLicencia.length} con licencia` : ''}</span></h2>
-            {filas.length + faltan.length + enOtra.length + libres.length + deLicencia.length === 0 ? <p className="vacio">Sin empleados asignados ni presentes.</p> : (
+            {filas.length + faltan.length + enOtra.length + libres.length + deLicencia.length + deFeriado.length === 0 ? <p className="vacio">Sin empleados asignados ni presentes.</p> : (
               <div className="scroll">
                 <table className="asist">
                   <thead><tr><th>Empleado</th><th>Entrada</th><th>Salida</th><th>Caja</th><th>Estado</th></tr></thead>
@@ -81,6 +87,9 @@ export default async function Presentismo({ searchParams }: { searchParams: Prom
                     ))}
                     {faltan.map((c) => (
                       <tr key={c.id}><td>{c.nombre}</td><td>—</td><td>—</td><td>—</td><td><span className={`pill ${esHoy ? 'warn' : 'crit'}`}>{esHoy ? 'Sin marcar' : 'Ausente'}</span></td></tr>
+                    ))}
+                    {deFeriado.map((c) => (
+                      <tr key={c.id}><td className="tenue">{c.nombre}</td><td>—</td><td>—</td><td>—</td><td><span className="pill idle">Feriado</span></td></tr>
                     ))}
                     {deLicencia.map((c) => (
                       <tr key={c.id}><td className="tenue">{c.nombre}</td><td>—</td><td>—</td><td>—</td><td><span className="pill idle">{lic.get(c.id)}</span></td></tr>

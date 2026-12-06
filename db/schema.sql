@@ -110,3 +110,5 @@ create table if not exists licencias (
   creado_at timestamptz not null default now()
 );
 create index if not exists licencias_usuario on licencias(usuario_id, desde, hasta);
+-- Feriados: ese día nadie cuenta como ausente.
+create table if not exists feriados (fecha date primary key, nombre text not null);

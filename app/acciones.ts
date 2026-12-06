@@ -417,3 +417,22 @@ export async function quitarLicencia(_: Resultado, f: FormData): Promise<Resulta
   listo();
   return null;
 }
+
+// ---------- Feriados ----------
+export async function guardarFeriado(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const fecha = txt(f, 'fecha'), nombre = txt(f, 'nombre');
+  if (!esFecha(fecha)) return { error: 'Elegí la fecha del feriado.' };
+  if (nombre.length < 3) return { error: 'Escribí el nombre del feriado.' };
+  await q(`insert into feriados (fecha, nombre) values ($1, $2) on conflict (fecha) do update set nombre = excluded.nombre`, [fecha, nombre]);
+  listo();
+  return { ok: `Feriado del ${fecha.split('-').reverse().join('/')} cargado.` };
+}
+
+export async function quitarFeriado(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const fecha = txt(f, 'fecha');
+  if (esFecha(fecha)) await q(`delete from feriados where fecha = $1`, [fecha]);
+  listo();
+  return null;
+}
