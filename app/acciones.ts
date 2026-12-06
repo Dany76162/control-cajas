@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { createHash } from 'crypto';
 import { normalizarTelefono } from '@/lib/telefono';
+import { cookies } from 'next/headers';
+import { COOKIE_EQUIPO, hashEquipo, equipoActual } from '@/lib/equipo';
 import { revalidatePath } from 'next/cache';
 import { randomBytes } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
@@ -58,6 +60,12 @@ export async function marcarPresente(_: Resultado, f: FormData): Promise<Resulta
   const suc = num(f, 'sucursal_id');
   const [s] = await q(`select id from sucursales where id = $1 and activa`, [suc]);
   if (!s) return { error: 'Elegí la sucursal donde estás trabajando.' };
+  if ((await getConfig()).presente_restringido) {
+    const e = await equipoActual();
+    if (!e) return { error: 'El presente se marca desde un equipo habilitado de la sucursal. Este no lo está.' };
+    if (e.sucursal_id !== suc) return { error: `Este equipo está habilitado para ${e.sucursal}. Solo se puede marcar presente en esa sucursal.` };
+    await q(`update equipos set ultimo_uso_at = now() where id = $1`, [e.id]);
+  }
   try {
     await q(`insert into turnos (fecha, usuario_id, sucursal_id) values (${HOY_SQL}, $1, $2)`, [u.id, suc]);
   } catch (e: any) {
@@ -181,7 +189,7 @@ export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultad
   if (!(await sesion('central'))) return SIN_PERMISO;
   const monto = parseMonto(txt(f, 'monto_inicial'));
   if (monto === null) return { error: MONTO_INVALIDO };
-  await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0']);
+  await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2), ('presente_restringido', $3) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0', f.get('presente_restringido') === 'on' ? '1' : '0']);
   listo();
   return { ok: 'Configuración guardada.' };
 }
@@ -334,4 +342,47 @@ export async function activarAcceso(_: Resultado, f: FormData): Promise<Resultad
   await q(`delete from sesiones where usuario_id = $1`, [inv.id]);
   await crearSesion(inv.id);
   redirect('/');
+}
+
+// ---------- Equipos habilitados ----------
+async function urlBase() {
+  const h = await headers();
+  return process.env.URL_PUBLICA || `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('x-forwarded-host') ?? h.get('host')}`;
+}
+
+// La central crea un equipo para una sucursal y obtiene un enlace de un solo uso (1 hora)
+// para abrir en esa computadora.
+export async function crearEquipo(_: ResultadoAcceso, f: FormData): Promise<ResultadoAcceso> {
+  if (!(await sesion('central'))) return { error: 'Tu sesión venció o no tenés permiso. Volvé a ingresar.' };
+  const suc = num(f, 'sucursal_id'), nombre = txt(f, 'nombre');
+  if (nombre.length < 2) return { error: 'Ponele un nombre al equipo, por ejemplo "PC caja 1".' };
+  const [s] = await q(`select nombre from sucursales where id = $1 and activa`, [suc]);
+  if (!s) return { error: 'Sucursal inválida.' };
+  const token = randomBytes(24).toString('hex');
+  await q(`insert into equipos (sucursal_id, nombre, enlace_hash, enlace_expira_at) values ($1, $2, $3, now() + interval '1 hour')`, [suc, nombre, hashEquipo(token)]);
+  const enlace = `${await urlBase()}/habilitar/${token}`;
+  const mensaje = `Abrí este enlace en "${nombre}" de ${s.nombre} y tocá "Habilitar este equipo". Vence en 1 hora y sirve una sola vez:\n${enlace}`;
+  listo();
+  return { enlace, wa: `https://wa.me/?text=${encodeURIComponent(mensaje)}` };
+}
+
+export async function habilitarEquipo(_: Resultado, f: FormData): Promise<Resultado> {
+  const token = randomBytes(32).toString('hex');
+  const [e] = await q(
+    `update equipos set token_hash = $2, habilitado_at = now(), enlace_hash = null, enlace_expira_at = null
+     where enlace_hash = $1 and enlace_expira_at > now() and revocado_at is null returning id`,
+    [hashEquipo(txt(f, 'token')), hashEquipo(token)]);
+  if (!e) return { error: 'El enlace venció o ya se usó. Pedile uno nuevo a la central.' };
+  (await cookies()).set(COOKIE_EQUIPO, token, {
+    httpOnly: true, sameSite: 'lax', path: '/', maxAge: 2 * 365 * 24 * 3600,
+    secure: process.env.NODE_ENV === 'production' && process.env.COOKIE_INSEGURA !== '1',
+  });
+  redirect('/habilitar/listo');
+}
+
+export async function revocarEquipo(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  await q(`update equipos set revocado_at = now(), enlace_hash = null where id = $1 and revocado_at is null`, [num(f, 'equipo_id')]);
+  listo();
+  return null;
 }

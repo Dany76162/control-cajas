@@ -120,3 +120,8 @@ table.asist tr:first-child th{border-top:0}
 .form.wa{padding-top:12px}
 .btn{text-decoration:none;display:inline-block}
 .enlace{word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.equipos{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.equipos h3{font:600 14px var(--display);margin:0}
+.equipos ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.equipos li{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.equipos .btn{padding:5px 10px;font-size:14px}

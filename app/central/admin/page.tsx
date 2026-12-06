@@ -2,14 +2,17 @@ import { exigir } from '@/lib/auth';
 import { q, getConfig } from '@/lib/db';
 import { FormAccion } from '@/componentes/FormAccion';
 import { BotonWhatsApp } from '@/componentes/BotonWhatsApp';
+import { FormEquipo } from '@/componentes/FormEquipo';
+import { diaHora } from '@/lib/fecha';
 import { mostrarTelefono } from '@/lib/telefono';
-import { guardarSucursal, guardarUsuario, guardarConfig, generarAcceso } from '../../acciones';
+import { guardarSucursal, guardarUsuario, guardarConfig, generarAcceso, crearEquipo, revocarEquipo } from '../../acciones';
 
 export default async function Admin() {
   await exigir('central');
   const sucs = await q(`select s.*, (select count(*)::int from cajas c where c.sucursal_id = s.id and c.activa) as cajas from sucursales s order by activa desc, nombre`);
   const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
   const cfg = await getConfig();
+  const equipos = await q(`select * from equipos where revocado_at is null and (token_hash is not null or enlace_expira_at > now()) order by creado_at`);
   const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
   const opcionesCaja = sucs.filter((s) => s.activa).map((s) => (
     <optgroup key={s.id} label={s.nombre}>{cajas.filter((c) => c.sucursal_id === s.id).map((c) => <option key={c.id} value={c.id}>{s.nombre} · Caja {c.numero}</option>)}</optgroup>
@@ -24,6 +27,7 @@ export default async function Admin() {
           <FormAccion accion={guardarConfig} boton="Guardar configuración" clase="form rejilla">
             <label htmlFor="cfg-inicial">Cambio inicial con el que abre cada caja ($)<input id="cfg-inicial" name="monto_inicial" inputMode="decimal" defaultValue={String(cfg.monto_inicial)} required /></label>
             <label htmlFor="cfg-foto" className="check"><input id="cfg-foto" name="foto_obligatoria" type="checkbox" defaultChecked={cfg.foto_obligatoria} /> Exigir foto en cada ticket</label>
+            <label htmlFor="cfg-presente" className="check"><input id="cfg-presente" name="presente_restringido" type="checkbox" defaultChecked={cfg.presente_restringido} /> Marcar presente solo desde equipos habilitados de la sucursal</label>
           </FormAccion>
         </div>
       </section>
@@ -41,6 +45,23 @@ export default async function Admin() {
                 <label htmlFor={`sc${s.id}`}>Cantidad de cajas<input id={`sc${s.id}`} name="cajas" type="number" min={1} max={50} defaultValue={s.cajas || 1} required /></label>
                 <label htmlFor={`sa${s.id}`} className="check"><input id={`sa${s.id}`} name="activa" type="checkbox" defaultChecked={s.activa} /> Activa</label>
               </FormAccion>
+              {s.activa && (
+                <div className="equipos">
+                  <h3>Equipos habilitados para marcar presente</h3>
+                  {equipos.filter((e) => e.sucursal_id === s.id).length === 0 && <p className="ayuda">Ninguno todavía.</p>}
+                  <ul>
+                    {equipos.filter((e) => e.sucursal_id === s.id).map((e) => (
+                      <li key={e.id}>
+                        <span><b>{e.nombre}</b> · {e.token_hash ? `habilitado el ${diaHora(e.habilitado_at)}${e.ultimo_uso_at ? ` · último presente el ${diaHora(e.ultimo_uso_at)}` : ' · sin uso todavía'}` : 'enlace generado, falta abrirlo en el equipo'}</span>
+                        <FormAccion accion={revocarEquipo} boton={e.token_hash ? 'Quitar' : 'Cancelar'} secundario clase="en-linea">
+                          <input type="hidden" name="equipo_id" value={e.id} />
+                        </FormAccion>
+                      </li>
+                    ))}
+                  </ul>
+                  <FormEquipo accion={crearEquipo} sucursalId={s.id} />
+                </div>
+              )}
             </details>
           ))}
           <details className="item" open={sucs.length === 0}>

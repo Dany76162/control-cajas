@@ -229,6 +229,35 @@ try {
   await m.waitForSelector('text=Dado de baja');
   await l.goto(BASE + '/caja'); await l.waitForURL(/\/login$/); ok('usuario dado de baja: pierde el acceso');
 
+  // Presente solo desde equipos habilitados
+  await m.check('#cfg-presente'); await m.click('button:has-text("Guardar configuración")');
+  await m.waitForSelector('text=Configuración guardada');
+  const e = await entrar('s5c1', 'cajero1234');
+  await e.waitForSelector('text=equipo habilitado de la sucursal');
+  assert.equal(await e.locator('button:has-text("Marcar presente")').count(), 0); ok('con la restricción activa, un equipo sin habilitar no puede marcar presente');
+  const s5 = m.locator('details.item:has(> summary:has-text("Sucursal 5 · Av"))');
+  await s5.locator('summary').click();
+  await s5.locator('input[name=nombre]').last().fill('PC caja 1');
+  await s5.locator('button:has-text("Generar enlace")').click();
+  const enlaceEq = (await s5.locator('[data-enlace]').innerText()).replace(/^https?:\/\/[^/]+/, BASE);
+  await e.goto(enlaceEq);
+  await e.click('button:has-text("Habilitar este equipo")');
+  await e.waitForSelector('text=Equipo habilitado'); ok('la central genera el enlace y el equipo de la sucursal queda habilitado');
+  const e2 = await (await b.newContext()).newPage();
+  await e2.goto(enlaceEq); await e2.waitForSelector('text=Enlace vencido'); ok('el enlace de habilitación no sirve en un segundo equipo');
+  await e.goto(BASE + '/caja');
+  assert.deepEqual(await e.locator('#sucursal_id option:not([disabled])').allInnerTexts(), ['Sucursal 5 · Av. Rivadavia 14500, Ramos Mejía']);
+  await e.click('button:has-text("Marcar presente")');
+  await e.waitForSelector('#monto-inicial'); ok('desde el equipo habilitado se marca presente, solo en su sucursal');
+  const otroCajero = await entrar('s5c2', 'cajero1234');
+  await otroCajero.waitForSelector('text=equipo habilitado de la sucursal'); ok('otro cajero desde su propio equipo sigue sin poder marcar');
+  await m.reload();
+  await m.locator('details.item:has(> summary:has-text("Sucursal 5 · Av"))').locator('summary').click();
+  await m.locator('details.item:has(> summary:has-text("Sucursal 5 · Av"))').locator('button:has-text("Quitar")').click();
+  await m.waitForFunction(() => !document.body.innerText.includes('PC caja 1'));
+  await e.click('button:has-text("Registrar salida sin abrir caja")');
+  await e.waitForSelector('text=equipo habilitado de la sucursal'); ok('al quitar el equipo, deja de poder marcar presente');
+
   // Salir
   await m.click('button:has-text("Salir")'); await m.waitForURL(/\/login$/);
   await m.goto(BASE + '/central'); await m.waitForURL(/\/login$/); ok('salir cierra la sesión');

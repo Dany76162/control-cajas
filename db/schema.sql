@@ -81,3 +81,18 @@ create table if not exists invitaciones (
   expira_at timestamptz not null,
   usada_at timestamptz
 );
+-- Equipos habilitados: computadoras (o celulares) de una sucursal desde los que se puede marcar presente.
+-- Se habilitan abriendo un enlace de un solo uso; el equipo queda identificado por una cookie.
+create table if not exists equipos (
+  id serial primary key,
+  sucursal_id int not null references sucursales(id),
+  nombre text not null,
+  enlace_hash text,
+  enlace_expira_at timestamptz,
+  token_hash text unique,
+  habilitado_at timestamptz,
+  ultimo_uso_at timestamptz,
+  revocado_at timestamptz,
+  creado_at timestamptz not null default now()
+);
+insert into config (clave, valor) values ('presente_restringido', '0') on conflict do nothing;

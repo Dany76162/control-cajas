@@ -5,6 +5,7 @@ import { formatMonto } from '@/lib/monto';
 import { recaudado, type Turno } from '@/lib/estado';
 import { FormAccion } from '@/componentes/FormAccion';
 import { FormTicket } from '@/componentes/FormTicket';
+import { equipoActual } from '@/lib/equipo';
 import { marcarPresente, abrirCaja, cargarConteo, cerrarCaja, registrarSalida, cargarTicket, anularTicket } from '../acciones';
 
 export default async function Caja() {
@@ -33,15 +34,18 @@ export default async function Caja() {
   let cuerpo: React.ReactNode;
   if (!t) {
     const sucs = await q(`select id, nombre, direccion, localidad from sucursales where activa order by nombre`);
+    const equipo = cfg.presente_restringido ? await equipoActual() : null;
+    const bloqueado = cfg.presente_restringido && !equipo;
     cuerpo = (
       <section className="panel">
         <ol className="pasos">
-          {paso(1, 'Presente', false, true,
-            <FormAccion accion={marcarPresente} boton={cerrados.length ? 'Empezar otro turno' : 'Marcar presente'}>
+          {paso(1, 'Presente', false, true, bloqueado
+            ? <p className="err" role="alert">El presente se marca desde un equipo habilitado de la sucursal, y este no lo está. Marcalo desde la computadora de la sucursal; después podés seguir desde tu celular.</p>
+            : <FormAccion accion={marcarPresente} boton={cerrados.length ? 'Empezar otro turno' : 'Marcar presente'}>
               <label htmlFor="sucursal_id">Sucursal donde trabajás hoy
-                <select id="sucursal_id" name="sucursal_id" defaultValue={mia?.sucursal_id ?? u.sucursal_id ?? ''} required>
+                <select id="sucursal_id" name="sucursal_id" defaultValue={equipo?.sucursal_id ?? mia?.sucursal_id ?? u.sucursal_id ?? ''} required>
                   <option value="" disabled>Elegí la sucursal</option>
-                  {sucs.map((s) => <option key={s.id} value={s.id}>{s.nombre} · {s.direccion}, {s.localidad}</option>)}
+                  {sucs.filter((s) => !equipo || s.id === equipo.sucursal_id).map((s) => <option key={s.id} value={s.id}>{s.nombre} · {s.direccion}, {s.localidad}</option>)}
                 </select>
               </label>
               <p className="ayuda">La hora la registra el sistema.</p>
