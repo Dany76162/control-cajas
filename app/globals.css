@@ -80,6 +80,8 @@ details[open]>summary.grilla>span:first-child::before{content:"▼"}
 summary.grilla b{font:600 18px var(--display);display:block}
 summary.grilla small{color:var(--muted);font-size:16px}
 .sucs table{border-collapse:collapse;width:100%;font-size:17px;background:var(--bg)}
+.sucs table th:last-child,.sucs table td:last-child{position:sticky;right:0;background:var(--bg);padding-left:12px;padding-right:16px}
+.sucs table td:last-child:not(:empty){box-shadow:-8px 0 8px -6px rgba(0,0,0,.15)}
 th,td{padding:7px 9px;text-align:left;border-top:1px solid var(--line);white-space:nowrap}
 th{font-size:14px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.02em}
 th:first-child,td:first-child{padding-left:38px}
