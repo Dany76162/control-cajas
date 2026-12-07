@@ -145,7 +145,7 @@ export default async function Caja() {
   }
 
   return (
-    <div className="col angosto-m">
+    <div className="col angosto-m cajero">
       <div>
         <h1>{u.nombre}</h1>
         <p className="sub">{fechaLarga(hoy)}{t ? ` · ${t.sucursal}${t.numero ? `, caja ${t.numero}` : ''} · ${t.direccion}, ${t.localidad}` : mia ? ` · ${mia.sucursal}, caja ${mia.numero} · ${mia.direccion}, ${mia.localidad}` : ''}</p>
