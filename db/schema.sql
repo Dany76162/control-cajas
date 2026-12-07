@@ -141,3 +141,5 @@ create table if not exists informe_enlaces (
   expira_at timestamptz not null,
   creado_at timestamptz not null default now()
 );
+-- Fotos de tickets ya enviadas a Google Drive (copias de seguridad).
+alter table cargas add column if not exists foto_drive_at timestamptz;

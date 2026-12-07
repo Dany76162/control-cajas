@@ -1,7 +1,7 @@
 // Copias de seguridad automáticas de la base de datos. Se guardan comprimidas en el volumen del servicio web
 // (separado del de la base), una por día, y se conservan las últimas 30. Formato: una línea JSON de cabecera
 // y después una línea por tanda de filas, para no cargar tablas enteras en memoria.
-import { createReadStream, createWriteStream } from 'fs';
+import { createReadStream, createWriteStream, existsSync } from 'fs';
 import { mkdir, readdir, readFile, rename, rm, stat } from 'fs/promises';
 import { join } from 'path';
 import { createInterface } from 'readline';
@@ -9,6 +9,7 @@ import { once } from 'events';
 import { createGunzip, createGzip } from 'zlib';
 import type { PoolClient } from 'pg';
 import { pool, q, TZ } from './db';
+import { FOTOS_DIR } from './fotos';
 
 const volumen = process.env.RAILWAY_VOLUME_MOUNT_PATH;
 export const COPIAS_DIR = process.env.COPIAS_DIR || (volumen ? join(volumen, 'copias') : join(process.cwd(), 'datos', 'copias'));
@@ -110,17 +111,19 @@ export async function copiaSiHaceFalta(): Promise<void> {
     console.log(`Copia de seguridad hecha: ${c.archivo} (${Math.ceil(c.bytes / 1024)} KB).`);
   }
   await enviarPendienteADrive();
+  await enviarFotosADrive();
 }
 
 // ---------- Envío a Google Drive ----------
 // El destino es una aplicación web de Google Apps Script que el dueño del Drive publica una sola vez
 // (el código está en Administración). Recibe la copia y la guarda en una carpeta de su Drive.
 export const CARPETA_DRIVE = 'Copias Control de cajas';
-export type EstadoDrive = { url: string; clave: string; enviada: string; enviadaAt: string; error: string };
+export const VERSION_DRIVE = 2; // versión del código de Google: la 2 también recibe las fotos
+export type EstadoDrive = { url: string; clave: string; enviada: string; enviadaAt: string; error: string; version: number; fotosError: string };
 
 export async function estadoDrive(): Promise<EstadoDrive> {
   const r = Object.fromEntries((await q(`select clave, valor from config where clave like 'drive\\_%'`)).map((x) => [x.clave, x.valor]));
-  return { url: r.drive_url ?? '', clave: r.drive_clave ?? '', enviada: r.drive_enviada ?? '', enviadaAt: r.drive_enviada_at ?? '', error: r.drive_error ?? '' };
+  return { url: r.drive_url ?? '', clave: r.drive_clave ?? '', enviada: r.drive_enviada ?? '', enviadaAt: r.drive_enviada_at ?? '', error: r.drive_error ?? '', version: Number(r.drive_version ?? 0), fotosError: r.drive_fotos_error ?? '' };
 }
 const anotar = (pares: Record<string, string>) => q(
   `insert into config (clave, valor) select * from jsonb_each_text($1::jsonb) on conflict (clave) do update set valor = excluded.valor`, [JSON.stringify(pares)]);
@@ -130,7 +133,7 @@ export function urlDriveValida(url: string): boolean {
   return process.env.COOKIE_INSEGURA === '1' && /^http:\/\/localhost:\d+\//.test(url); // solo para las pruebas
 }
 
-async function llamarDrive(url: string, cuerpo: object): Promise<void> {
+async function llamarDrive(url: string, cuerpo: object): Promise<number> {
   let texto: string;
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(cuerpo), redirect: 'follow', signal: AbortSignal.timeout(120_000) });
@@ -139,11 +142,13 @@ async function llamarDrive(url: string, cuerpo: object): Promise<void> {
   } catch (e) {
     throw new Error(e instanceof Error && e.message.startsWith('Google') ? e.message : 'No se pudo conectar con Google.');
   }
-  let o: { ok?: boolean; error?: string };
+  let o: { ok?: boolean; error?: string; v?: number };
   try { o = JSON.parse(texto); } catch { throw new Error('La dirección no responde como la aplicación de copias. Revisá que esté publicada con acceso para «Cualquier persona».'); }
   if (!o.ok) throw new Error(o.error === 'clave' ? 'La clave no coincide: volvé a copiar el código en Google y publicá una versión nueva.' : `Google no pudo guardar la copia: ${o.error ?? 'error desconocido'}`);
+  return o.v ?? 1;
 }
 
+// Comprueba la conexión y devuelve la versión del código que está publicado en Google.
 export const probarDrive = (url: string, clave: string) => llamarDrive(url, { clave });
 
 // Manda a Drive la última copia si todavía no se mandó tal como está. Devuelve un mensaje de error, o null.
@@ -156,8 +161,8 @@ export async function enviarPendienteADrive(): Promise<string | null> {
   if (d.enviada === huella && !d.error) return null;
   try {
     const datos = (await readFile(join(COPIAS_DIR, ultima.archivo))).toString('base64');
-    await llamarDrive(d.url, { clave: d.clave, nombre: ultima.archivo, datos });
-    await anotar({ drive_enviada: huella, drive_enviada_at: new Date().toISOString(), drive_error: '' });
+    const v = await llamarDrive(d.url, { clave: d.clave, nombre: ultima.archivo, datos });
+    await anotar({ drive_version: String(v), drive_enviada: huella, drive_enviada_at: new Date().toISOString(), drive_error: '' });
     console.log(`Copia ${ultima.archivo} enviada a Drive.`);
     return null;
   } catch (e) {
@@ -168,30 +173,103 @@ export async function enviarPendienteADrive(): Promise<string | null> {
   }
 }
 
+// ---------- Fotos de los tickets a Drive ----------
+// Las fotos que todavía no se mandaron viajan agrupadas en archivos comprimidos, por día, a la carpeta
+// «Fotos/AAAA-MM-DD» del Drive. Adentro van ordenadas por sucursal y caja, con hora, monto y número de ticket.
+const FOTOS_POR_TANDA = 150, BYTES_POR_TANDA = 12_000_000, TANDAS_POR_VEZ = 20;
+const limpio = (s: string) => s.replace(/[\\/:*?"<>|]/g, '-').trim();
+const horaAR = (d: Date) => new Intl.DateTimeFormat('es-AR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(d).replace(/:/g, '.');
+let enviandoFotos = false;
+
+export async function fotosPendientes(): Promise<number> {
+  return (await q<{ n: number }>(`select count(*)::int as n from cargas where foto is not null and foto_drive_at is null`))[0].n;
+}
+
+// Manda las fotos pendientes. Devuelve cuántas mandó; si algo falla deja el aviso y sigue en la próxima hora.
+export async function enviarFotosADrive(): Promise<number> {
+  const d = await estadoDrive();
+  if (!d.url || d.version < VERSION_DRIVE || enviandoFotos) return 0;
+  enviandoFotos = true;
+  let enviadas = 0;
+  try {
+    const { ZipArchive } = await import('archiver');
+    for (let tanda = 0; tanda < TANDAS_POR_VEZ; tanda++) {
+      const [primera] = await q<{ fecha: string }>(`select t.fecha::text as fecha from cargas g join turnos t on t.id = g.turno_id where g.foto is not null and g.foto_drive_at is null order by t.fecha, g.id limit 1`);
+      if (!primera) break;
+      const filas = await q(
+        `select g.id, g.foto, g.monto, g.creado_at, g.anulada_at, c.numero, s.nombre as sucursal from cargas g join turnos t on t.id = g.turno_id
+         join sucursales s on s.id = t.sucursal_id left join cajas c on c.id = t.caja_id
+         where g.foto is not null and g.foto_drive_at is null and t.fecha = $1 order by g.id limit ${FOTOS_POR_TANDA}`, [primera.fecha]);
+      const zip = new ZipArchive({ store: true });
+      const partes: Buffer[] = [];
+      zip.on('data', (b: Buffer) => partes.push(b));
+      const fin = once(zip, 'end');
+      const ids: number[] = [];
+      let bytes = 0, adentro = 0;
+      for (const g of filas) {
+        const origen = join(FOTOS_DIR, g.foto);
+        if (existsSync(origen)) {
+          const tam = (await stat(origen)).size;
+          if (adentro && bytes + tam > BYTES_POR_TANDA) break;
+          zip.file(origen, { name: `${limpio(g.sucursal)}/Caja ${g.numero ?? 's-n'}/${horaAR(g.creado_at)} - $${g.monto} - ticket ${g.id}${g.anulada_at ? ' (anulado)' : ''}.jpg` });
+          bytes += tam; adentro++;
+        }
+        ids.push(g.id); // una foto que ya no está en el disco se da por resuelta, para no trabar la cola
+      }
+      zip.finalize();
+      await fin;
+      if (adentro) {
+        const nombre = `fotos_${primera.fecha}_tickets_${ids[0]}-${ids[ids.length - 1]}.zip`;
+        await llamarDrive(d.url, { clave: d.clave, carpeta: `Fotos/${primera.fecha}`, nombre, mime: 'application/zip', datos: Buffer.concat(partes).toString('base64') });
+      }
+      await q(`update cargas set foto_drive_at = now() where id = any($1::int[])`, [ids]);
+      enviadas += adentro;
+    }
+    if (d.fotosError) await anotar({ drive_fotos_error: '' });
+    if (enviadas) console.log(`Fotos enviadas a Drive: ${enviadas}.`);
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    await anotar({ drive_fotos_error: error });
+    console.error(`No se pudieron enviar las fotos a Drive: ${error}`);
+  } finally {
+    enviandoFotos = false;
+  }
+  return enviadas;
+}
+
 // El código que se pega en Google Apps Script, ya con la clave de esta instalación.
 export function codigoDrive(clave: string): string {
   return `const CLAVE = '${clave}';
 const CARPETA = '${CARPETA_DRIVE}';
 const DIAS = ${COPIAS_A_CONSERVAR};
+const VERSION = ${VERSION_DRIVE};
 
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d.clave !== CLAVE) return salida({ ok: false, error: 'clave' });
-    const it = DriveApp.getFoldersByName(CARPETA);
-    const carpeta = it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA);
     if (d.nombre) {
+      const raiz = sub(DriveApp.getRootFolder(), CARPETA);
+      let carpeta = raiz;
+      if (d.carpeta) d.carpeta.split('/').forEach(function (n) { carpeta = sub(carpeta, n); });
       const viejos = carpeta.getFilesByName(d.nombre);
       while (viejos.hasNext()) viejos.next().setTrashed(true);
-      carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(d.datos), 'application/gzip', d.nombre));
-      const limite = Date.now() - (DIAS + 1) * 86400000;
-      const todos = carpeta.getFiles();
-      while (todos.hasNext()) { const f = todos.next(); if (f.getDateCreated().getTime() < limite) f.setTrashed(true); }
+      carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(d.datos), d.mime || 'application/gzip', d.nombre));
+      if (!d.carpeta) {
+        const limite = Date.now() - (DIAS + 1) * 86400000;
+        const todos = raiz.getFiles();
+        while (todos.hasNext()) { const f = todos.next(); if (f.getDateCreated().getTime() < limite) f.setTrashed(true); }
+      }
     }
-    return salida({ ok: true });
+    return salida({ ok: true, v: VERSION });
   } catch (err) {
     return salida({ ok: false, error: String(err) });
   }
+}
+
+function sub(padre, nombre) {
+  const it = padre.getFoldersByName(nombre);
+  return it.hasNext() ? it.next() : padre.createFolder(nombre);
 }
 
 function salida(o) {

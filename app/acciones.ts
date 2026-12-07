@@ -20,7 +20,7 @@ import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
 import { parseMonto, formatMonto } from '@/lib/monto';
 import { esMes, nombreMes } from '@/lib/informe';
 import { getMarca, NOMBRE_APP } from '@/lib/marca';
-import { hacerCopia, enviarPendienteADrive, estadoDrive, probarDrive, urlDriveValida } from '@/lib/copias';
+import { hacerCopia, enviarPendienteADrive, enviarFotosADrive, estadoDrive, probarDrive, urlDriveValida, VERSION_DRIVE } from '@/lib/copias';
 
 export type Resultado = { error?: string; ok?: string } | null;
 const MONTO_INVALIDO = 'Escribí el monto en pesos, por ejemplo 850000 o 850.000,50.';
@@ -551,6 +551,7 @@ export async function copiaAhora(_: Resultado, __: FormData): Promise<Resultado>
   }
   const conDrive = !!(await estadoDrive()).url;
   const falla = await enviarPendienteADrive();
+  void enviarFotosADrive(); // las fotos pendientes salen en segundo plano
   revalidatePath('/central/admin');
   if (falla) return { error: `La copia se hizo, pero no se pudo mandar a Drive. ${falla}` };
   return { ok: conDrive ? 'Copia hecha y enviada a Drive.' : 'Copia hecha.' };
@@ -561,20 +562,23 @@ export async function guardarDrive(_: Resultado, f: FormData): Promise<Resultado
   if (!(await sesion('central'))) return SIN_PERMISO;
   const url = txt(f, 'url');
   if (!url) {
-    await q(`delete from config where clave in ('drive_url', 'drive_enviada', 'drive_enviada_at', 'drive_error')`);
+    await q(`delete from config where clave in ('drive_url', 'drive_enviada', 'drive_enviada_at', 'drive_error', 'drive_version', 'drive_fotos_error')`);
     revalidatePath('/central/admin');
     return { ok: 'Envío a Drive desconectado.' };
   }
   if (!urlDriveValida(url)) return { error: 'Esa no es la dirección de la aplicación web. Empieza con https://script.google.com/macros/s/ y termina en /exec.' };
   const { clave } = await estadoDrive();
+  let version: number;
   try {
-    await probarDrive(url, clave);
+    version = await probarDrive(url, clave);
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'No se pudo conectar con Google.' };
   }
-  await q(`insert into config (clave, valor) values ('drive_url', $1), ('drive_enviada', ''), ('drive_error', '') on conflict (clave) do update set valor = excluded.valor`, [url]);
+  await q(`insert into config (clave, valor) values ('drive_url', $1), ('drive_version', $2), ('drive_enviada', ''), ('drive_error', ''), ('drive_fotos_error', '') on conflict (clave) do update set valor = excluded.valor`, [url, String(version)]);
   const falla = await enviarPendienteADrive();
+  void enviarFotosADrive();
   revalidatePath('/central/admin');
+  if (!falla && version < VERSION_DRIVE) return { ok: 'Drive conectado para las copias. Para mandar también las fotos, actualizá el código en Google (está explicado abajo).' };
   if (falla) return { error: `Conectado, pero la primera copia no se pudo mandar. ${falla}` };
-  return { ok: 'Drive conectado. La última copia ya está en la carpeta «Copias Control de cajas».' };
+  return { ok: 'Drive conectado. La última copia ya está en la carpeta «Copias Control de cajas» y las fotos de los tickets se están enviando.' };
 }

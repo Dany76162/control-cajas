@@ -9,7 +9,7 @@ import { diaHora } from '@/lib/fecha';
 import { DIAS, resumenDias } from '@/lib/dias';
 import { mostrarTelefono } from '@/lib/telefono';
 import { randomBytes } from 'crypto';
-import { listarCopias, estadoDrive, codigoDrive, COPIAS_A_CONSERVAR, CARPETA_DRIVE } from '@/lib/copias';
+import { listarCopias, estadoDrive, codigoDrive, fotosPendientes, COPIAS_A_CONSERVAR, CARPETA_DRIVE, VERSION_DRIVE } from '@/lib/copias';
 import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo, copiaAhora, guardarDrive } from '../../acciones';
 
 export default async function Admin() {
@@ -22,6 +22,7 @@ export default async function Admin() {
   // La clave que comparte esta instalación con la aplicación de Google se crea la primera vez que se abre esta pantalla.
   await q(`insert into config (clave, valor) values ('drive_clave', $1) on conflict do nothing`, [randomBytes(24).toString('hex')]);
   const drive = await estadoDrive();
+  const fotosSinEnviar = drive.url ? await fotosPendientes() : 0;
   const peso = (b: number) => b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
   const equipos = await q(`select * from equipos where revocado_at is null and (token_hash is not null or enlace_expira_at > now()) order by creado_at`);
   const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
@@ -152,7 +153,7 @@ export default async function Admin() {
       <section className="panel">
         <h2 className="ph">Copias de seguridad</h2>
         <div className="pad col">
-          <p className="ayuda">El sistema guarda solo una copia de todos los datos (sucursales, empleados, turnos, tickets, presentismo, licencias y configuración) varias veces por día, y conserva las de los últimos {COPIAS_A_CONSERVAR} días. Las fotos de los tickets no van dentro de la copia: se bajan con «Descargar el día» en el panel.</p>
+          <p className="ayuda">El sistema guarda solo una copia de todos los datos (sucursales, empleados, turnos, tickets, presentismo, licencias y configuración) varias veces por día, y conserva las de los últimos {COPIAS_A_CONSERVAR} días. Las fotos de los tickets no van dentro de la copia: se bajan con «Descargar el día» en el panel y, con Drive conectado, se mandan solas a Drive.</p>
           {copias.length === 0 ? <p className="vacio">Todavía no hay copias. La primera se hace sola a los pocos minutos de encender el sistema.</p> : (
             <div className="scroll">
               <table className="asist">
@@ -172,6 +173,10 @@ export default async function Admin() {
               ? <p className="err" role="alert">La última copia no se pudo mandar a Drive: {drive.error} El sistema lo vuelve a intentar cada hora.</p>
               : <p className="okmsg">Conectado. Cada copia nueva se manda sola a la carpeta «{CARPETA_DRIVE}» del Drive.{drive.enviadaAt ? ` Último envío: ${diaHora(new Date(drive.enviadaAt))}.` : ''}</p>
             : <p className="ayuda">Sin conectar: las copias quedan solo en el mismo alojamiento que el sistema. Conectá un Drive para tenerlas también afuera, por si se pierde la cuenta de alojamiento.</p>}
+          {drive.url && drive.version < VERSION_DRIVE && <p className="err" role="alert">Las fotos de los tickets todavía no se mandan: el código publicado en Google es de una versión anterior. Abrí el proyecto en script.google.com, reemplazá todo el código por el de abajo y publicalo con <b>Implementar → Administrar implementaciones → Editar (lápiz) → Versión: Nueva versión → Implementar</b>. La dirección no cambia. Después tocá Guardar acá.</p>}
+          {drive.url && drive.version >= VERSION_DRIVE && (drive.fotosError
+            ? <p className="err" role="alert">Las fotos no se pudieron mandar a Drive: {drive.fotosError} El sistema lo vuelve a intentar cada hora. Quedan {fotosSinEnviar} sin enviar.</p>
+            : <p className="okmsg">Fotos de tickets: {fotosSinEnviar === 0 ? 'todas enviadas a Drive.' : `${fotosSinEnviar} esperando; salen solas dentro de la hora.`}</p>)}
           <details>
             <summary>Cómo conectarlo (una sola vez, 5 minutos)</summary>
             <ol className="lista">
@@ -186,7 +191,7 @@ export default async function Admin() {
           <FormAccion accion={guardarDrive} boton={drive.url ? 'Guardar' : 'Conectar Drive'} secundario>
             <label htmlFor="drive-url">Dirección de la aplicación web de Google (vacío: desconectar)<input id="drive-url" name="url" type="url" defaultValue={drive.url} placeholder="https://script.google.com/macros/s/…/exec" /></label>
           </FormAccion>
-          <p className="ayuda">En Drive se guardan las copias de los últimos {COPIAS_A_CONSERVAR} días; las más viejas pasan a la papelera. Las fotos de los tickets no se mandan.</p>
+          <p className="ayuda">En Drive se guardan las copias de los últimos {COPIAS_A_CONSERVAR} días; las más viejas pasan a la papelera. Las fotos de los tickets se mandan cada hora a la subcarpeta «Fotos», en archivos comprimidos por día, ordenadas por sucursal y caja; esas no se borran.</p>
         </div>
       </section>
     </div>

@@ -2,13 +2,14 @@
 import { createRequire } from 'module';
 import assert from 'node:assert';
 import { execFileSync, execFile } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createServer } from 'node:http';
 const req = createRequire(import.meta.url);
 const { chromium } = req('playwright');
 const pg = req(process.cwd() + '/node_modules/pg');
 const B = process.env.BASE || 'http://localhost:3100';
+const TMPZ = (await import('node:os')).tmpdir() + '/copias-prueba-fotos.zip';
 const DIR = process.cwd() + '/datos/copias';
 const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
 const archivo = `copia_${hoy}.jsonl.gz`;
@@ -48,15 +49,15 @@ ok('la copia manual incluye lo último cargado, se descarga y no deja pedir otro
 
 // Envío a Drive, contra un Google simulado que se comporta como la aplicación web de Apps Script.
 const clave = (await uno(`select valor from config where clave = 'drive_clave'`)).valor;
-const recibidos = []; let modo = 'bien';
+const recibidos = [], zips = []; let modo = 'bien', version = 1;
 const falso = createServer((q, r) => {
   let c = ''; q.on('data', (x) => (c += x)); q.on('end', () => {
     const d = JSON.parse(c);
     r.setHeader('Content-Type', 'application/json');
     if (modo === 'caido') { r.statusCode = 500; return r.end('x'); }
     if (d.clave !== clave) return r.end(JSON.stringify({ ok: false, error: 'clave' }));
-    if (d.nombre) recibidos.push({ nombre: d.nombre, datos: Buffer.from(d.datos, 'base64') });
-    r.end(JSON.stringify({ ok: true }));
+    if (d.nombre) (d.carpeta ? zips : recibidos).push({ carpeta: d.carpeta, nombre: d.nombre, datos: Buffer.from(d.datos, 'base64') });
+    r.end(JSON.stringify(version > 1 ? { ok: true, v: version } : { ok: true }));
   });
 }).listen(3199);
 assert.match(await p.inputValue('#drive-codigo'), new RegExp(`CLAVE = '${clave}'`));
@@ -72,19 +73,50 @@ await p.reload(); await p.waitForSelector('text=Conectado. Cada copia nueva se m
 await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=Copia hecha y enviada a Drive.');
 assert.equal(recibidos.length, 2);
 ok('cada copia nueva se manda a Drive');
+// Fotos: con el código viejo publicado en Google no salen y se avisa; con el nuevo, salen solas.
+mkdirSync(process.cwd() + '/datos/fotos', { recursive: true });
+const conFoto = (await db.query(`select g.id, t.fecha::text as fecha from cargas g join turnos t on t.id = g.turno_id order by g.id limit 3`)).rows;
+for (const g of conFoto) writeFileSync(`${process.cwd()}/datos/fotos/prueba-${g.id}.jpg`, Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(2000, g.id)]));
+await db.query(`update cargas set foto = 'prueba-' || id || '.jpg', foto_drive_at = null where id = any($1::int[])`, [conFoto.map((g) => g.id)]);
+await db.query(`update cargas set foto = 'se-perdio.jpg' where id = (select max(id) from cargas)`);
+await p.reload(); await p.waitForSelector('text=Las fotos de los tickets todavía no se mandan');
+await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=Copia hecha y enviada a Drive.');
+await new Promise((r) => setTimeout(r, 1500));
+assert.equal(zips.length, 0);
+ok('con el código viejo en Google, las fotos no salen y la pantalla pide actualizarlo');
+version = 2;
+await p.click('section:has-text("Copias de seguridad") >> button:text-is("Guardar")');
+await p.waitForSelector('text=las fotos de los tickets se están enviando');
+for (let i = 0; i < 40 && (await uno(`select count(*)::int as n from cargas where foto is not null and foto_drive_at is null`)).n; i++) await new Promise((r) => setTimeout(r, 250));
+assert.equal((await uno(`select count(*)::int as n from cargas where foto is not null and foto_drive_at is null`)).n, 0);
+assert.ok(zips.length >= 1);
+assert.ok(zips.every((z) => /^Fotos\/\d{4}-\d{2}-\d{2}$/.test(z.carpeta) && z.nombre.endsWith('.zip')));
+writeFileSync(TMPZ, zips[0].datos);
+const lista = execFileSync('unzip', ['-l', TMPZ], { encoding: 'utf8' });
+assert.match(lista, /Sucursal \d+\/Caja \d+\/.* - ticket \d+.*\.jpg/);
+const total = zips.reduce((n, z) => { writeFileSync(TMPZ, z.datos); return n + (execFileSync('unzip', ['-l', TMPZ], { encoding: 'utf8' }).match(/\.jpg/g) ?? []).length; }, 0);
+assert.equal(total, conFoto.length);
+ok(`las ${conFoto.length} fotos llegan a Drive en la carpeta de su día, ordenadas por sucursal y caja; la que faltaba en el disco no traba la cola`);
+const antesZips = zips.length;
+await p.reload(); await p.waitForSelector('text=todas enviadas a Drive');
+await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=Copia hecha y enviada a Drive.');
+await new Promise((r) => setTimeout(r, 1500));
+assert.equal(zips.length, antesZips);
+ok('las fotos ya enviadas no se vuelven a mandar');
 modo = 'caido';
+const nRec = recibidos.length;
 await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=La copia se hizo, pero no se pudo mandar a Drive');
 await p.reload(); await p.waitForSelector('text=La última copia no se pudo mandar a Drive');
 ok('si Google falla, la copia local se hace igual y el aviso queda a la vista');
 modo = 'bien';
 await new Promise((res, rej) => execFile('npx', ['tsx', '-e', "import('./lib/copias').then(async (m) => { await m.enviarPendienteADrive(); process.exit(0); })"], { env: { ...process.env, COOKIE_INSEGURA: '1' } }, (e) => (e ? rej(e) : res())));
-assert.equal(recibidos.length, 3);
+assert.equal(recibidos.length, nRec + 1);
 assert.equal((await uno(`select valor from config where clave = 'drive_error'`)).valor, '');
 ok('el reintento automático manda la copia que había quedado pendiente');
 await p.reload(); await p.fill('#drive-url', ''); await p.click('section:has-text("Copias de seguridad") >> button:text-is("Guardar")');
 await p.waitForSelector('text=Envío a Drive desconectado.');
 await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=Copia hecha.');
-assert.equal(recibidos.length, 3);
+assert.equal(recibidos.length, nRec + 1);
 ok('desconectado, deja de mandar');
 falso.close();
 await b.close();
