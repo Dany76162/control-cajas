@@ -20,7 +20,7 @@ import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
 import { parseMonto, formatMonto } from '@/lib/monto';
 import { esMes, nombreMes } from '@/lib/informe';
 import { getMarca, NOMBRE_APP } from '@/lib/marca';
-import { hacerCopia } from '@/lib/copias';
+import { hacerCopia, enviarPendienteADrive, estadoDrive, probarDrive, urlDriveValida } from '@/lib/copias';
 
 export type Resultado = { error?: string; ok?: string } | null;
 const MONTO_INVALIDO = 'Escribí el monto en pesos, por ejemplo 850000 o 850.000,50.';
@@ -540,7 +540,7 @@ export async function quitarFeriado(_: Resultado, f: FormData): Promise<Resultad
   return null;
 }
 
-// Copia de seguridad a pedido (además de la automática).
+// Copia de seguridad a pedido (además de la automática). Si hay Drive conectado, también la manda.
 export async function copiaAhora(_: Resultado, __: FormData): Promise<Resultado> {
   if (!(await sesion('central'))) return SIN_PERMISO;
   try {
@@ -549,6 +549,32 @@ export async function copiaAhora(_: Resultado, __: FormData): Promise<Resultado>
     console.error(e);
     return { error: 'No se pudo hacer la copia. Probá de nuevo en un rato.' };
   }
+  const conDrive = !!(await estadoDrive()).url;
+  const falla = await enviarPendienteADrive();
   revalidatePath('/central/admin');
-  return { ok: 'Copia hecha.' };
+  if (falla) return { error: `La copia se hizo, pero no se pudo mandar a Drive. ${falla}` };
+  return { ok: conDrive ? 'Copia hecha y enviada a Drive.' : 'Copia hecha.' };
+}
+
+// Conecta (o desconecta, con la dirección vacía) el envío automático de las copias a Google Drive.
+export async function guardarDrive(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const url = txt(f, 'url');
+  if (!url) {
+    await q(`delete from config where clave in ('drive_url', 'drive_enviada', 'drive_enviada_at', 'drive_error')`);
+    revalidatePath('/central/admin');
+    return { ok: 'Envío a Drive desconectado.' };
+  }
+  if (!urlDriveValida(url)) return { error: 'Esa no es la dirección de la aplicación web. Empieza con https://script.google.com/macros/s/ y termina en /exec.' };
+  const { clave } = await estadoDrive();
+  try {
+    await probarDrive(url, clave);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'No se pudo conectar con Google.' };
+  }
+  await q(`insert into config (clave, valor) values ('drive_url', $1), ('drive_enviada', ''), ('drive_error', '') on conflict (clave) do update set valor = excluded.valor`, [url]);
+  const falla = await enviarPendienteADrive();
+  revalidatePath('/central/admin');
+  if (falla) return { error: `Conectado, pero la primera copia no se pudo mandar. ${falla}` };
+  return { ok: 'Drive conectado. La última copia ya está en la carpeta «Copias Control de cajas».' };
 }

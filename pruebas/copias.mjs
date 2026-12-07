@@ -1,9 +1,10 @@
 // Copias de seguridad: la automática, la manual, la descarga y la restauración completa.
 import { createRequire } from 'module';
 import assert from 'node:assert';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execFile } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { createServer } from 'node:http';
 const req = createRequire(import.meta.url);
 const { chromium } = req('playwright');
 const pg = req(process.cwd() + '/node_modules/pg');
@@ -44,6 +45,48 @@ assert.ok(lineas.some((l) => l.t === 'feriados' && l.f.some((f) => f.nombre === 
 assert.ok(!lineas.some((l) => l.t === 'sesiones'), 'las sesiones no se copian');
 assert.equal((await p.context().request.get(`${B}/central/copia?archivo=../../etc/passwd`)).status(), 400);
 ok('la copia manual incluye lo último cargado, se descarga y no deja pedir otros archivos');
+
+// Envío a Drive, contra un Google simulado que se comporta como la aplicación web de Apps Script.
+const clave = (await uno(`select valor from config where clave = 'drive_clave'`)).valor;
+const recibidos = []; let modo = 'bien';
+const falso = createServer((q, r) => {
+  let c = ''; q.on('data', (x) => (c += x)); q.on('end', () => {
+    const d = JSON.parse(c);
+    r.setHeader('Content-Type', 'application/json');
+    if (modo === 'caido') { r.statusCode = 500; return r.end('x'); }
+    if (d.clave !== clave) return r.end(JSON.stringify({ ok: false, error: 'clave' }));
+    if (d.nombre) recibidos.push({ nombre: d.nombre, datos: Buffer.from(d.datos, 'base64') });
+    r.end(JSON.stringify({ ok: true }));
+  });
+}).listen(3199);
+assert.match(await p.inputValue('#drive-codigo'), new RegExp(`CLAVE = '${clave}'`));
+await p.fill('#drive-url', 'https://ejemplo.com/cualquiera'); await p.click('text=Conectar Drive');
+await p.waitForSelector('text=Esa no es la dirección de la aplicación web');
+ok('no acepta una dirección que no sea la de la aplicación de Google');
+await p.fill('#drive-url', 'http://localhost:3199/exec'); await p.click('text=Conectar Drive');
+await p.waitForSelector('text=Drive conectado');
+assert.equal(recibidos.length, 1); assert.equal(recibidos[0].nombre, archivo);
+assert.equal(JSON.parse(gunzipSync(recibidos[0].datos).toString().split('\n')[0]).copia, 1);
+ok('al conectar Drive se manda la última copia, completa y legible');
+await p.reload(); await p.waitForSelector('text=Conectado. Cada copia nueva se manda sola');
+await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=Copia hecha y enviada a Drive.');
+assert.equal(recibidos.length, 2);
+ok('cada copia nueva se manda a Drive');
+modo = 'caido';
+await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=La copia se hizo, pero no se pudo mandar a Drive');
+await p.reload(); await p.waitForSelector('text=La última copia no se pudo mandar a Drive');
+ok('si Google falla, la copia local se hace igual y el aviso queda a la vista');
+modo = 'bien';
+await new Promise((res, rej) => execFile('npx', ['tsx', '-e', "import('./lib/copias').then(async (m) => { await m.enviarPendienteADrive(); process.exit(0); })"], { env: { ...process.env, COOKIE_INSEGURA: '1' } }, (e) => (e ? rej(e) : res())));
+assert.equal(recibidos.length, 3);
+assert.equal((await uno(`select valor from config where clave = 'drive_error'`)).valor, '');
+ok('el reintento automático manda la copia que había quedado pendiente');
+await p.reload(); await p.fill('#drive-url', ''); await p.click('section:has-text("Copias de seguridad") >> button:text-is("Guardar")');
+await p.waitForSelector('text=Envío a Drive desconectado.');
+await p.click('text=Hacer una copia ahora'); await p.waitForSelector('text=Copia hecha.');
+assert.equal(recibidos.length, 3);
+ok('desconectado, deja de mandar');
+falso.close();
 await b.close();
 
 // Foto del estado, desastre y restauración.

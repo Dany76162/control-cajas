@@ -58,7 +58,7 @@ El sistema hace solo una copia de todos los datos a los 30 segundos de arrancar 
 
 Para volver a una copia: en el servicio web poner `RESTAURAR_COPIA` = `AAAA-MM-DD` (el día de la copia) y desplegar. Reemplaza todos los datos por los de ese día; antes guarda el estado actual en `copias/antes_de_restaurar_...`. Corre una sola vez por copia. Después, borrar la variable.
 
-Las copias viven en la misma cuenta de alojamiento: si se pierde la cuenta entera, se pierden también. Para cubrir ese caso hay que descargar una cada tanto y guardarla afuera. `COPIAS_DIR` cambia la carpeta; `COPIAS_AUTOMATICAS=0` las apaga.
+Las copias viven en la misma cuenta de alojamiento: si se pierde la cuenta entera, se pierden también. Para cubrir ese caso se conecta un Google Drive en Administración → Copias de seguridad: el dueño del Drive pega en script.google.com el código que muestra esa pantalla, lo publica como aplicación web (ejecutar como «Yo», acceso «Cualquier persona») y pega la dirección `/exec` en el sistema. Desde ahí cada copia nueva se manda sola a la carpeta «Copias Control de cajas» de ese Drive; si un envío falla, se reintenta cada hora y el aviso queda en la pantalla. Para restaurar una copia que solo está en Drive hay que volver a subirla a la carpeta `copias/` del volumen. `COPIAS_DIR` cambia la carpeta; `COPIAS_AUTOMATICAS=0` las apaga.
 
 ### Instalación a mano
 

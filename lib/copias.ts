@@ -2,13 +2,13 @@
 // (separado del de la base), una por día, y se conservan las últimas 30. Formato: una línea JSON de cabecera
 // y después una línea por tanda de filas, para no cargar tablas enteras en memoria.
 import { createReadStream, createWriteStream } from 'fs';
-import { mkdir, readdir, rename, rm, stat } from 'fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat } from 'fs/promises';
 import { join } from 'path';
 import { createInterface } from 'readline';
 import { once } from 'events';
 import { createGunzip, createGzip } from 'zlib';
 import type { PoolClient } from 'pg';
-import { pool, TZ } from './db';
+import { pool, q, TZ } from './db';
 
 const volumen = process.env.RAILWAY_VOLUME_MOUNT_PATH;
 export const COPIAS_DIR = process.env.COPIAS_DIR || (volumen ? join(volumen, 'copias') : join(process.cwd(), 'datos', 'copias'));
@@ -105,9 +105,99 @@ export async function copiaDeResguardo(): Promise<string> {
 
 export async function copiaSiHaceFalta(): Promise<void> {
   const [ultima] = await listarCopias();
-  if (ultima && ultima.fecha === hoyAR() && Date.now() - ultima.hecha.getTime() < HORAS_ENTRE_COPIAS * 3600_000) return;
-  const c = await hacerCopia();
-  console.log(`Copia de seguridad hecha: ${c.archivo} (${Math.ceil(c.bytes / 1024)} KB).`);
+  if (!(ultima && ultima.fecha === hoyAR() && Date.now() - ultima.hecha.getTime() < HORAS_ENTRE_COPIAS * 3600_000)) {
+    const c = await hacerCopia();
+    console.log(`Copia de seguridad hecha: ${c.archivo} (${Math.ceil(c.bytes / 1024)} KB).`);
+  }
+  await enviarPendienteADrive();
+}
+
+// ---------- Envío a Google Drive ----------
+// El destino es una aplicación web de Google Apps Script que el dueño del Drive publica una sola vez
+// (el código está en Administración). Recibe la copia y la guarda en una carpeta de su Drive.
+export const CARPETA_DRIVE = 'Copias Control de cajas';
+export type EstadoDrive = { url: string; clave: string; enviada: string; enviadaAt: string; error: string };
+
+export async function estadoDrive(): Promise<EstadoDrive> {
+  const r = Object.fromEntries((await q(`select clave, valor from config where clave like 'drive\\_%'`)).map((x) => [x.clave, x.valor]));
+  return { url: r.drive_url ?? '', clave: r.drive_clave ?? '', enviada: r.drive_enviada ?? '', enviadaAt: r.drive_enviada_at ?? '', error: r.drive_error ?? '' };
+}
+const anotar = (pares: Record<string, string>) => q(
+  `insert into config (clave, valor) select * from jsonb_each_text($1::jsonb) on conflict (clave) do update set valor = excluded.valor`, [JSON.stringify(pares)]);
+
+export function urlDriveValida(url: string): boolean {
+  if (/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return true;
+  return process.env.COOKIE_INSEGURA === '1' && /^http:\/\/localhost:\d+\//.test(url); // solo para las pruebas
+}
+
+async function llamarDrive(url: string, cuerpo: object): Promise<void> {
+  let texto: string;
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(cuerpo), redirect: 'follow', signal: AbortSignal.timeout(120_000) });
+    texto = await r.text();
+    if (!r.ok) throw new Error(`Google respondió ${r.status}.`);
+  } catch (e) {
+    throw new Error(e instanceof Error && e.message.startsWith('Google') ? e.message : 'No se pudo conectar con Google.');
+  }
+  let o: { ok?: boolean; error?: string };
+  try { o = JSON.parse(texto); } catch { throw new Error('La dirección no responde como la aplicación de copias. Revisá que esté publicada con acceso para «Cualquier persona».'); }
+  if (!o.ok) throw new Error(o.error === 'clave' ? 'La clave no coincide: volvé a copiar el código en Google y publicá una versión nueva.' : `Google no pudo guardar la copia: ${o.error ?? 'error desconocido'}`);
+}
+
+export const probarDrive = (url: string, clave: string) => llamarDrive(url, { clave });
+
+// Manda a Drive la última copia si todavía no se mandó tal como está. Devuelve un mensaje de error, o null.
+export async function enviarPendienteADrive(): Promise<string | null> {
+  const d = await estadoDrive();
+  if (!d.url) return null;
+  const [ultima] = await listarCopias();
+  if (!ultima) return null;
+  const huella = `${ultima.archivo}:${ultima.hecha.getTime()}`;
+  if (d.enviada === huella && !d.error) return null;
+  try {
+    const datos = (await readFile(join(COPIAS_DIR, ultima.archivo))).toString('base64');
+    await llamarDrive(d.url, { clave: d.clave, nombre: ultima.archivo, datos });
+    await anotar({ drive_enviada: huella, drive_enviada_at: new Date().toISOString(), drive_error: '' });
+    console.log(`Copia ${ultima.archivo} enviada a Drive.`);
+    return null;
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    await anotar({ drive_error: error });
+    console.error(`No se pudo enviar la copia a Drive: ${error}`);
+    return error;
+  }
+}
+
+// El código que se pega en Google Apps Script, ya con la clave de esta instalación.
+export function codigoDrive(clave: string): string {
+  return `const CLAVE = '${clave}';
+const CARPETA = '${CARPETA_DRIVE}';
+const DIAS = ${COPIAS_A_CONSERVAR};
+
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents);
+    if (d.clave !== CLAVE) return salida({ ok: false, error: 'clave' });
+    const it = DriveApp.getFoldersByName(CARPETA);
+    const carpeta = it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA);
+    if (d.nombre) {
+      const viejos = carpeta.getFilesByName(d.nombre);
+      while (viejos.hasNext()) viejos.next().setTrashed(true);
+      carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(d.datos), 'application/gzip', d.nombre));
+      const limite = Date.now() - (DIAS + 1) * 86400000;
+      const todos = carpeta.getFiles();
+      while (todos.hasNext()) { const f = todos.next(); if (f.getDateCreated().getTime() < limite) f.setTrashed(true); }
+    }
+    return salida({ ok: true });
+  } catch (err) {
+    return salida({ ok: false, error: String(err) });
+  }
+}
+
+function salida(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+`;
 }
 
 // Reemplaza todos los datos por los de la copia. Las tablas ya tienen que existir (corre después del esquema).

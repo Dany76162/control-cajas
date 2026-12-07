@@ -8,8 +8,9 @@ import { getMarca } from '@/lib/marca';
 import { diaHora } from '@/lib/fecha';
 import { DIAS, resumenDias } from '@/lib/dias';
 import { mostrarTelefono } from '@/lib/telefono';
-import { listarCopias, COPIAS_A_CONSERVAR } from '@/lib/copias';
-import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo, copiaAhora } from '../../acciones';
+import { randomBytes } from 'crypto';
+import { listarCopias, estadoDrive, codigoDrive, COPIAS_A_CONSERVAR, CARPETA_DRIVE } from '@/lib/copias';
+import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo, copiaAhora, guardarDrive } from '../../acciones';
 
 export default async function Admin() {
   await exigir('central');
@@ -18,6 +19,9 @@ export default async function Admin() {
   const cfg = await getConfig();
   const marca = await getMarca();
   const copias = await listarCopias();
+  // La clave que comparte esta instalación con la aplicación de Google se crea la primera vez que se abre esta pantalla.
+  await q(`insert into config (clave, valor) values ('drive_clave', $1) on conflict do nothing`, [randomBytes(24).toString('hex')]);
+  const drive = await estadoDrive();
   const peso = (b: number) => b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
   const equipos = await q(`select * from equipos where revocado_at is null and (token_hash is not null or enlace_expira_at > now()) order by creado_at`);
   const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
@@ -162,7 +166,27 @@ export default async function Admin() {
             </div>
           )}
           <FormAccion accion={copiaAhora} boton="Hacer una copia ahora" secundario />
-          <p className="ayuda">Las copias quedan en el mismo servicio de alojamiento que el sistema. Para estar cubierto también si se pierde la cuenta de alojamiento, descargá una copia cada tanto y guardala en otro lugar (una computadora o Drive).</p>
+          <h3>Envío automático a Google Drive</h3>
+          {drive.url
+            ? drive.error
+              ? <p className="err" role="alert">La última copia no se pudo mandar a Drive: {drive.error} El sistema lo vuelve a intentar cada hora.</p>
+              : <p className="okmsg">Conectado. Cada copia nueva se manda sola a la carpeta «{CARPETA_DRIVE}» del Drive.{drive.enviadaAt ? ` Último envío: ${diaHora(new Date(drive.enviadaAt))}.` : ''}</p>
+            : <p className="ayuda">Sin conectar: las copias quedan solo en el mismo alojamiento que el sistema. Conectá un Drive para tenerlas también afuera, por si se pierde la cuenta de alojamiento.</p>}
+          <details>
+            <summary>Cómo conectarlo (una sola vez, 5 minutos)</summary>
+            <ol className="lista">
+              <li>Con la cuenta de Google donde querés guardar las copias, abrí <a href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">script.google.com</a> y creá un proyecto nuevo.</li>
+              <li>Borrá lo que aparece escrito y pegá este código tal cual:
+                <textarea id="drive-codigo" readOnly rows={8} defaultValue={codigoDrive(drive.clave)} style={{ width: '100%', fontFamily: 'monospace', fontSize: 13 }} />
+              </li>
+              <li>Tocá <b>Implementar → Nueva implementación</b>, elegí el tipo <b>Aplicación web</b>, en «Ejecutar como» dejá <b>Yo</b> y en «Quién tiene acceso» elegí <b>Cualquier persona</b>. Tocá Implementar y aceptá los permisos que pide Google.</li>
+              <li>Copiá la <b>URL de la aplicación web</b> (termina en /exec), pegala acá abajo y guardá.</li>
+            </ol>
+          </details>
+          <FormAccion accion={guardarDrive} boton={drive.url ? 'Guardar' : 'Conectar Drive'} secundario>
+            <label htmlFor="drive-url">Dirección de la aplicación web de Google (vacío: desconectar)<input id="drive-url" name="url" type="url" defaultValue={drive.url} placeholder="https://script.google.com/macros/s/…/exec" /></label>
+          </FormAccion>
+          <p className="ayuda">En Drive se guardan las copias de los últimos {COPIAS_A_CONSERVAR} días; las más viejas pasan a la papelera. Las fotos de los tickets no se mandan.</p>
         </div>
       </section>
     </div>
