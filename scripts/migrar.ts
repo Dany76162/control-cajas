@@ -6,6 +6,9 @@ import bcrypt from 'bcryptjs';
 import { rm } from 'fs/promises';
 import { pool, q, HOY_SQL } from '../lib/db';
 import { FOTOS_DIR } from '../lib/fotos';
+import { existsSync } from 'fs';
+import { writeFile } from 'fs/promises';
+import { COPIAS_DIR, copiaDeResguardo, restaurarCopia } from '../lib/copias';
 
 // Limpieza de un solo uso para entregar el sistema en cero. Se pide con la variable
 // LIMPIAR_DATOS=BORRAR-AAAA-MM-DD (la fecha de hoy en Argentina). Solo corre ese día y una única vez,
@@ -53,6 +56,22 @@ async function restablecerCentral() {
   console.log(`Acceso de la central restablecido para el usuario ${usuario}. Borrá la variable RESTABLECER_CENTRAL.`);
 }
 
+// Volver a una copia de seguridad: RESTAURAR_COPIA=AAAA-MM-DD (el día de la copia). Reemplaza todos los datos
+// por los de esa copia. Corre una sola vez por copia (deja una marca), así que no pasa nada si la variable queda puesta.
+// Antes guarda el estado actual en un archivo antes_de_restaurar_... por si hay que volver atrás.
+async function restaurarSiSePidio() {
+  const dia = process.env.RESTAURAR_COPIA;
+  if (!dia) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return console.log('RESTAURAR_COPIA ignorada: tiene que ser el día de la copia, por ejemplo 2026-12-07.');
+  const archivo = `copia_${dia}.jsonl.gz`, marca = join(COPIAS_DIR, `${archivo}.restaurada`);
+  if (!existsSync(join(COPIAS_DIR, archivo))) return console.log(`RESTAURAR_COPIA ignorada: no existe la copia del ${dia}.`);
+  if (existsSync(marca)) return console.log(`RESTAURAR_COPIA ignorada: la copia del ${dia} ya se restauró. Borrá la variable.`);
+  const resguardo = await copiaDeResguardo();
+  const cuenta = await restaurarCopia(archivo);
+  await writeFile(marca, new Date().toISOString());
+  console.log(`Copia del ${dia} restaurada (${Object.entries(cuenta).map(([t, n]) => `${t}: ${n}`).join(', ')}). El estado anterior quedó en ${resguardo}. Borrá la variable RESTAURAR_COPIA.`);
+}
+
 async function main() {
   await pool.query(readFileSync(join(process.cwd(), 'db/schema.sql'), 'utf8'));
   const [{ n }] = await q<{ n: number }>(`select count(*)::int as n from usuarios where rol = 'central'`);
@@ -65,6 +84,7 @@ async function main() {
       console.log(`Usuario de la central creado: ${usuario.toLowerCase()}`);
     }
   }
+  await restaurarSiSePidio();
   await restablecerCentral();
   await limpiarSiSePidio();
   console.log('Migración lista.');

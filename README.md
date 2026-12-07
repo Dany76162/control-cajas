@@ -52,6 +52,14 @@ En la plantilla, las variables de Postgres `PGDATA`, `PGPORT`, `POSTGRES_DB`, `P
 
 Si se perdió el usuario o la contraseña de la central: en el servicio web poner `ADMIN_USUARIO`, `ADMIN_PASSWORD` (8 caracteres o más) y `RESTABLECER_CENTRAL` = `1`, y desplegar. Ese usuario queda como central con esa contraseña (se crea si no existe). Después de entrar, borrar `RESTABLECER_CENTRAL`.
 
+### Copias de seguridad
+
+El sistema hace solo una copia de todos los datos a los 30 segundos de arrancar y después revisa cada hora: hace una nueva si hoy no hay o si la de hoy tiene más de seis horas. Quedan en el volumen del servicio web (`copias/`, separado del volumen de la base), una por día, y se conservan las últimas 30. Se ven y se descargan en Administración → Copias de seguridad, donde también hay un botón para hacer una en el momento. No incluyen las fotos de los tickets ni las sesiones abiertas.
+
+Para volver a una copia: en el servicio web poner `RESTAURAR_COPIA` = `AAAA-MM-DD` (el día de la copia) y desplegar. Reemplaza todos los datos por los de ese día; antes guarda el estado actual en `copias/antes_de_restaurar_...`. Corre una sola vez por copia. Después, borrar la variable.
+
+Las copias viven en la misma cuenta de alojamiento: si se pierde la cuenta entera, se pierden también. Para cubrir ese caso hay que descargar una cada tanto y guardarla afuera. `COPIAS_DIR` cambia la carpeta; `COPIAS_AUTOMATICAS=0` las apaga.
+
 ### Instalación a mano
 
 1. Proyecto nuevo con este repositorio como servicio web y un servicio PostgreSQL.

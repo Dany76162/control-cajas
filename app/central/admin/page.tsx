@@ -8,7 +8,8 @@ import { getMarca } from '@/lib/marca';
 import { diaHora } from '@/lib/fecha';
 import { DIAS, resumenDias } from '@/lib/dias';
 import { mostrarTelefono } from '@/lib/telefono';
-import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo } from '../../acciones';
+import { listarCopias, COPIAS_A_CONSERVAR } from '@/lib/copias';
+import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo, copiaAhora } from '../../acciones';
 
 export default async function Admin() {
   await exigir('central');
@@ -16,6 +17,8 @@ export default async function Admin() {
   const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso::text, u.vacaciones_dias, u.vacaciones_inicial, u.vacaciones_tope, u.vacaciones_sin_tope, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
   const cfg = await getConfig();
   const marca = await getMarca();
+  const copias = await listarCopias();
+  const peso = (b: number) => b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
   const equipos = await q(`select * from equipos where revocado_at is null and (token_hash is not null or enlace_expira_at > now()) order by creado_at`);
   const cajas = await q(`select id, sucursal_id, numero from cajas where activa order by numero`);
   const opcionesCaja = sucs.filter((s) => s.activa).map((s) => (
@@ -140,6 +143,26 @@ export default async function Admin() {
               <label htmlFor="us-nuevo">Sucursal habitual, si no tiene caja fija<select id="us-nuevo" name="sucursal_id" defaultValue=""><option value="">Ninguna</option>{opciones}</select></label>
             </FormAccion>
           </details>
+        </div>
+      </section>
+      <section className="panel">
+        <h2 className="ph">Copias de seguridad</h2>
+        <div className="pad col">
+          <p className="ayuda">El sistema guarda solo una copia de todos los datos (sucursales, empleados, turnos, tickets, presentismo, licencias y configuración) varias veces por día, y conserva las de los últimos {COPIAS_A_CONSERVAR} días. Las fotos de los tickets no van dentro de la copia: se bajan con «Descargar el día» en el panel.</p>
+          {copias.length === 0 ? <p className="vacio">Todavía no hay copias. La primera se hace sola a los pocos minutos de encender el sistema.</p> : (
+            <div className="scroll">
+              <table className="asist">
+                <thead><tr><th>Día</th><th>Última actualización</th><th>Tamaño</th><th></th></tr></thead>
+                <tbody>
+                  {copias.map((c) => (
+                    <tr key={c.archivo}><td>{c.fecha.split('-').reverse().join('/')}</td><td>{diaHora(c.hecha)}</td><td>{peso(c.bytes)}</td><td><a href={`/central/copia?archivo=${c.archivo}`}>Descargar</a></td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <FormAccion accion={copiaAhora} boton="Hacer una copia ahora" secundario />
+          <p className="ayuda">Las copias quedan en el mismo servicio de alojamiento que el sistema. Para estar cubierto también si se pierde la cuenta de alojamiento, descargá una copia cada tanto y guardala en otro lugar (una computadora o Drive).</p>
         </div>
       </section>
     </div>

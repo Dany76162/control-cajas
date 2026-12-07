@@ -20,6 +20,7 @@ import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
 import { parseMonto, formatMonto } from '@/lib/monto';
 import { esMes, nombreMes } from '@/lib/informe';
 import { getMarca, NOMBRE_APP } from '@/lib/marca';
+import { hacerCopia } from '@/lib/copias';
 
 export type Resultado = { error?: string; ok?: string } | null;
 const MONTO_INVALIDO = 'Escribí el monto en pesos, por ejemplo 850000 o 850.000,50.';
@@ -537,4 +538,17 @@ export async function quitarFeriado(_: Resultado, f: FormData): Promise<Resultad
   await q(`delete from feriados where id = $1`, [num(f, 'feriado_id')]);
   listo();
   return null;
+}
+
+// Copia de seguridad a pedido (además de la automática).
+export async function copiaAhora(_: Resultado, __: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  try {
+    await hacerCopia();
+  } catch (e) {
+    console.error(e);
+    return { error: 'No se pudo hacer la copia. Probá de nuevo en un rato.' };
+  }
+  revalidatePath('/central/admin');
+  return { ok: 'Copia hecha.' };
 }
