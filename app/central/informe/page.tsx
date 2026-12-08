@@ -35,6 +35,20 @@ export default async function InformeContador({ searchParams }: { searchParams: 
         <div className="tile"><div className="k">Ausencias</div><div className="v">{i.personal.reduce((n, p) => n + p.ausencias, 0)}</div><div className="nota">Entre {i.personal.length} empleados</div></div>
         <div className="tile"><div className="k">Días de licencia</div><div className="v">{i.personal.reduce((n, p) => n + p.vacaciones + p.medica + p.otras, 0)}</div><div className="nota">Vacaciones, médicas y otras</div></div>
       </div>
+      {i.porTipo.some((x) => x.tipo !== 'Sin tipo') && (
+        <section className="panel">
+          <h2 className="ph">Tickets por tipo</h2>
+          <div className="scroll">
+            <table className="asist">
+              <thead><tr><th>Sucursal</th><th>Tipo</th><th className="num">Tickets</th><th className="num">Monto</th></tr></thead>
+              <tbody>
+                {i.porTipo.map((x) => <tr key={x.sucursal + x.tipo}><td>{x.sucursal}</td><td>{x.tipo}</td><td className="num">{x.n}</td><td className="num">{formatMonto(x.suma)}</td></tr>)}
+                {[...new Set(i.porTipo.map((x) => x.tipo))].map((tp) => <tr key={tp}><td><b>Total</b></td><td><b>{tp}</b></td><td className="num"><b>{i.porTipo.filter((x) => x.tipo === tp).reduce((n, x) => n + x.n, 0)}</b></td><td className="num"><b>{formatMonto(i.porTipo.filter((x) => x.tipo === tp).reduce((n, x) => n + x.suma, 0))}</b></td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <section className="panel">
         <h2 className="ph">Enviar al contador</h2>
         <div className="pad col">

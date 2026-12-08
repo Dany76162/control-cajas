@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { exigir } from '@/lib/auth';
-import { q, TICKETS_SQL } from '@/lib/db';
+import { q, TICKETS_SQL, ticketsPorTipo } from '@/lib/db';
 import { hora, hoyAR, fechaCorta, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { estadoTurno, diferencia, type Turno } from '@/lib/estado';
@@ -20,6 +20,7 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
   if (!t) notFound();
   const corr = await q(`select c.*, u.nombre as quien from correcciones c join usuarios u on u.id = c.usuario_id where turno_id = $1 order by c.creado_at desc`, [id]);
   const cargas = await q(`select g.*, u.nombre as anulo from cargas g left join usuarios u on u.id = g.anulada_por where turno_id = $1 order by g.creado_at desc`, [id]);
+  const porTipo = await ticketsPorTipo('t.id = $1', [id]);
   const e = estadoTurno(t, hoyAR());
   const dif = diferencia(t);
   return (
@@ -36,6 +37,7 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
           <dt>Conteo del mediodía</dt><dd>{t.conteo_at ? `${diaHora(t.conteo_at)} · ${formatMonto(t.monto_conteo)}` : '—'}</dd>
           <dt>Cierre</dt><dd>{t.cierre_at ? `${diaHora(t.cierre_at)}${t.caja_id ? ` · ${formatMonto(t.monto_cierre)}` : ''}` : '—'}</dd>
           <dt>Tickets</dt><dd>{t.tickets_n ? `${t.tickets_n} · suma ${formatMonto(t.tickets_suma)}` : 'Ninguno'}</dd>
+          {porTipo.length > 0 && !(porTipo.length === 1 && porTipo[0].tipo === 'Sin tipo') && porTipo.map((x) => <span key={x.tipo} style={{ display: 'contents' }}><dt>· {x.tipo}</dt><dd>{x.n} · {formatMonto(x.suma)}</dd></span>)}
           {dif !== null && dif !== 0 && <><dt>Diferencia</dt><dd className="err">El cajero declaró {formatMonto(Math.abs(dif))} {dif > 0 ? 'más' : 'menos'} que la suma de tickets</dd></>}
         </dl>
       </section>
@@ -48,6 +50,7 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
                 {g.foto ? <a href={`/fotos/${g.id}`} target="_blank"><img src={`/fotos/${g.id}`} alt={`Foto del ticket de ${formatMonto(g.monto)}`} loading="lazy" /></a> : <span className="tenue">Sin foto</span>}
                 <span className="t">{hora(g.creado_at)}</span>
                 <span className="m">{formatMonto(g.monto)}</span>
+                {g.tipo && <span className="pill idle">{g.tipo}</span>}
                 {g.anulada_at
                   ? <span className="pill idle fin">Anulado por {g.anulo}: {g.anulada_motivo}</span>
                   : <details>

@@ -22,8 +22,19 @@ export const HOY_SQL = `(now() at time zone '${TZ}')::date`;
 export const TICKETS_SQL = `(select count(*)::int from cargas g where g.turno_id = t.id and g.anulada_at is null) as tickets_n,
   (select coalesce(sum(g.monto), 0) from cargas g where g.turno_id = t.id and g.anulada_at is null) as tickets_suma`;
 
-export async function getConfig(): Promise<{ monto_inicial: number; foto_obligatoria: boolean; presente_restringido: boolean; vacaciones_desde: number; vacaciones_tope: number | null }> {
+export async function getConfig(): Promise<{ monto_inicial: number; foto_obligatoria: boolean; presente_restringido: boolean; vacaciones_desde: number; vacaciones_tope: number | null; tipos_ticket: string[] }> {
   const r = Object.fromEntries((await q(`select clave, valor from config where clave not like 'logo\\_%'`)).map((x) => [x.clave, x.valor]));
   return { monto_inicial: Number(r.monto_inicial ?? 5000), foto_obligatoria: r.foto_obligatoria === '1', presente_restringido: r.presente_restringido === '1', vacaciones_desde: Number(r.vacaciones_desde ?? new Date().getFullYear()),
-    vacaciones_tope: r.vacaciones_tope === undefined || r.vacaciones_tope === '' ? null : Number(r.vacaciones_tope) };
+    vacaciones_tope: r.vacaciones_tope === undefined || r.vacaciones_tope === '' ? null : Number(r.vacaciones_tope), tipos_ticket: leerTipos(r.tipos_ticket ?? '') };
+}
+
+// Tipos de ticket: texto separado por comas, sin repetidos, hasta 8.
+export function leerTipos(texto: string): string[] {
+  return [...new Set(texto.split(/[,\n]/).map((x) => x.trim().slice(0, 30)).filter(Boolean))].slice(0, 8);
+}
+export type PorTipo = { tipo: string; n: number; suma: number };
+// Cantidad y suma de tickets no anulados por tipo, para los turnos que cumplan la condición (alias t).
+export async function ticketsPorTipo(condicion: string, params: unknown[]): Promise<PorTipo[]> {
+  return q<PorTipo>(`select coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma from cargas g join turnos t on t.id = g.turno_id
+    where g.anulada_at is null and ${condicion} group by 1 order by 3 desc`, params);
 }

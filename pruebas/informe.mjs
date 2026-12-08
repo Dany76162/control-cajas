@@ -20,6 +20,7 @@ assert.match(await p.textContent('.tile.main'), /Recaudado en el mes/);
 assert.ok(await p.locator('text=Recaudación por sucursal').count());
 assert.ok((await p.locator('table.asist').first().locator('tbody tr').count()) >= 2, 'hay sucursales con movimientos');
 // Sin datos del contador no se puede enviar.
+await p.context().request.get(B); // (la prueba parte sin contador cargado)
 assert.equal(await p.locator('text=Preparar envío al contador').count(), 0);
 await p.fill('#ct-tel', '123'); await p.click('text=Guardar contador');
 await p.waitForSelector('text=No se entiende ese celular');

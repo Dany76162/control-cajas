@@ -31,12 +31,25 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
       tn: t.caja_id ? t.tickets_n : null, ts: t.tickets_n ? t.tickets_suma : null, dif: diferencia(t),
     });
   const tk = wb.addWorksheet('Tickets');
-  tk.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Caja', key: 'caja', width: 7 }, { header: 'Cajero', key: 'cajero', width: 24 }, { header: 'Hora', key: 'hora', width: 8 }, { header: 'Monto', key: 'monto', width: 15 }, { header: 'Foto', key: 'foto', width: 7 }, { header: 'Anulado', key: 'anulado', width: 30 }];
+  tk.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Caja', key: 'caja', width: 7 }, { header: 'Cajero', key: 'cajero', width: 24 }, { header: 'Hora', key: 'hora', width: 8 }, { header: 'Tipo', key: 'tipo', width: 18 }, { header: 'Monto', key: 'monto', width: 15 }, { header: 'Foto', key: 'foto', width: 7 }, { header: 'Anulado', key: 'anulado', width: 30 }];
   const cargas = await q(`select g.*, t.fecha, u.nombre as cajero, c.numero, s.nombre as sucursal from cargas g join turnos t on t.id = g.turno_id
     join usuarios u on u.id = t.usuario_id join sucursales s on s.id = t.sucursal_id left join cajas c on c.id = t.caja_id
     where t.fecha between $1 and $2 order by t.fecha, s.nombre, c.numero, g.creado_at`, [desde, hasta]);
-  for (const g of cargas) tk.addRow({ fecha: fechaCorta(g.fecha), sucursal: g.sucursal, caja: g.numero, cajero: g.cajero, hora: hora(g.creado_at), monto: g.monto, foto: g.foto ? 'Sí' : 'No', anulado: g.anulada_at ? g.anulada_motivo : '' });
+  for (const g of cargas) tk.addRow({ fecha: fechaCorta(g.fecha), sucursal: g.sucursal, caja: g.numero, cajero: g.cajero, hora: hora(g.creado_at), tipo: g.tipo ?? '', monto: g.monto, foto: g.foto ? 'Sí' : 'No', anulado: g.anulada_at ? g.anulada_motivo : '' });
   tk.getColumn('monto').numFmt = '#,##0.00';
+  // Recaudación de tickets por tipo, por día y sucursal.
+  const pt = wb.addWorksheet('Por tipo de ticket');
+  pt.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Tipo', key: 'tipo', width: 18 }, { header: 'Tickets', key: 'n', width: 9 }, { header: 'Monto', key: 'monto', width: 16 }];
+  const gt = new Map<string, any>();
+  for (const g of cargas) {
+    if (g.anulada_at) continue;
+    const k = `${g.fecha}|${g.sucursal}|${g.tipo ?? ''}`;
+    const x = gt.get(k) ?? { fecha: fechaCorta(g.fecha), sucursal: g.sucursal, tipo: g.tipo ?? 'Sin tipo', n: 0, monto: 0 };
+    x.n++; x.monto += g.monto;
+    gt.set(k, x);
+  }
+  for (const x of gt.values()) pt.addRow(x);
+  pt.getColumn('monto').numFmt = '#,##0.00';
   const pr = wb.addWorksheet('Presentismo');
   pr.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'cajero', width: 24 }, { header: 'Entrada', key: 'entrada', width: 10 }, { header: 'Salida', key: 'salida', width: 10 }, { header: 'Estado', key: 'estado', width: 30 }];
   const asist = new Map<string, any>();
@@ -85,7 +98,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
     for (const c of (await calcularSaldos(a)).saldos)
       sv.addRow({ anio: a, sucursal: c.sucursal ?? '', nombre: c.nombre, ingreso: c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '', arrastre: c.arrastre, corresponden: c.corresponden, usados: c.usados, saldo: c.saldo,
         obs: [c.saldo === null ? 'Falta cargar ingreso o días' : c.aMano ? 'Días fijados a mano' : '', c.vencidos > 0 ? `Vencieron ${c.vencidos} días por el tope` : '', c.topePropio ? c.topePropio.charAt(0).toUpperCase() + c.topePropio.slice(1) : ''].filter(Boolean).join('. ') });
-  for (const h of [ws, tk, pr, sv, res]) {
+  for (const h of [ws, tk, pt, pr, sv, res]) {
     h.getRow(1).font = { bold: true };
     h.views = [{ state: 'frozen', ySplit: 1 }];
   }

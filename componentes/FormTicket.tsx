@@ -16,10 +16,13 @@ async function achicar(file: File): Promise<Blob> {
   return new Promise((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error('foto'))), 'image/jpeg', 0.72));
 }
 
-export function FormTicket({ accion, fotoObligatoria }: { accion: (prev: Resultado, f: FormData) => Promise<Resultado>; fotoObligatoria: boolean }) {
+export function FormTicket({ accion, fotoObligatoria, tipos }: { accion: (prev: Resultado, f: FormData) => Promise<Resultado>; fotoObligatoria: boolean; tipos: string[] }) {
   const [estado, formAction, pendiente] = useActionState(accion, null);
   const [texto, setTexto] = useState('');
   const [errFoto, setErrFoto] = useState('');
+  const [tipo, setTipo] = useState('');
+  const [foto, setFoto] = useState('');
+  const elegir = tipos.length > 1;
   const ref = useRef<HTMLFormElement>(null);
   const monto = parseMonto(texto);
 
@@ -35,22 +38,36 @@ export function FormTicket({ accion, fotoObligatoria }: { accion: (prev: Resulta
         return;
       }
     }
-    setTexto('');
+    if (elegir) fd.set('tipo', tipo);
+    setTexto(''); setFoto(''); setTipo(''); // el tipo se elige de nuevo en cada ticket, para no arrastrar el anterior
     formAction(fd);
   }
 
   return (
     <form ref={ref} action={enviar} className="form">
+      {elegir && (
+        <fieldset className="tipos">
+          <legend>¿De qué es el ticket?</legend>
+          {tipos.map((t, i) => (
+            <label key={t} htmlFor={`ticket-tipo-${i}`} className={tipo === t ? 'elegido' : ''}>
+              <input id={`ticket-tipo-${i}`} type="radio" name="tipo" value={t} checked={tipo === t} onChange={() => setTipo(t)} required /> {t}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <label htmlFor="ticket-monto">Monto del ticket ($)
         <input id="ticket-monto" name="monto" inputMode="decimal" autoComplete="off" placeholder="Ej.: 18500" required value={texto} onChange={(e) => setTexto(e.target.value)} />
       </label>
       <p className={`lectura ${texto && monto === null ? 'mal' : ''}`} aria-live="polite">
         {!texto ? 'Escribí el monto y revisalo acá antes de cargar.' : monto === null || monto <= 0 ? 'Ese monto no se entiende. Usá solo números.' : <>Vas a cargar <b>{formatMonto(monto)}</b></>}
       </p>
-      <label htmlFor="ticket-foto">Foto del ticket{fotoObligatoria ? '' : ' (opcional)'}
-        <input id="ticket-foto" name="foto" type="file" accept="image/*" capture="environment" required={fotoObligatoria} />
-      </label>
-      <button className="btn" disabled={pendiente || monto === null || monto <= 0}>{pendiente ? 'Cargando…' : 'Cargar ticket'}</button>
+      <div className="foto-ticket">
+        <label htmlFor="ticket-foto" className="btn sec">📷 {foto ? 'Cambiar la foto' : 'Sacar foto del ticket'}{fotoObligatoria ? '' : ' (opcional)'}
+          <input id="ticket-foto" name="foto" type="file" accept="image/*" capture="environment" required={fotoObligatoria} onChange={(e) => setFoto(e.target.files?.[0]?.name ?? '')} />
+        </label>
+        <span className={foto ? 'okmsg' : 'ayuda'}>{foto ? 'Foto lista ✓' : fotoObligatoria ? 'Hace falta la foto para cargar el ticket.' : 'En el celular se abre la cámara.'}</span>
+      </div>
+      <button className="btn" disabled={pendiente || monto === null || monto <= 0 || (elegir && !tipo)}>{pendiente ? 'Cargando…' : 'Cargar ticket'}</button>
       {(errFoto || estado?.error) && <p className="err" role="alert">{errFoto || estado?.error}</p>}
       {estado?.ok && !errFoto && <p className="okmsg" role="status">{estado.ok}</p>}
     </form>

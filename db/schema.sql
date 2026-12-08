@@ -143,3 +143,6 @@ create table if not exists informe_enlaces (
 );
 -- Fotos de tickets ya enviadas a Google Drive (copias de seguridad).
 alter table cargas add column if not exists foto_drive_at timestamptz;
+-- Tipo de ticket (por ejemplo Pago Fácil o Western Union). La lista se edita en Configuración.
+alter table cargas add column if not exists tipo text;
+insert into config (clave, valor) values ('tipos_ticket', 'Pago Fácil, Western Union') on conflict do nothing;

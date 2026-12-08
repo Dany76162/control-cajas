@@ -1,5 +1,5 @@
 import { exigir } from '@/lib/auth';
-import { q, getConfig, TICKETS_SQL } from '@/lib/db';
+import { q, getConfig, TICKETS_SQL, ticketsPorTipo } from '@/lib/db';
 import { hora, hoyAR, fechaCorta, fechaLarga, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { recaudado, type Turno } from '@/lib/estado';
@@ -91,6 +91,7 @@ export default async function Caja() {
     );
   } else {
     const cargas = await q(`select * from cargas where turno_id = $1 order by creado_at desc`, [t.id]);
+    const porTipo = await ticketsPorTipo('t.id = $1', [t.id]);
     const hay = (t.tickets_n ?? 0) > 0;
     cuerpo = (
       <section className="panel">
@@ -100,7 +101,8 @@ export default async function Caja() {
           {paso(3, 'Tickets', false, true,
             <>
               <div className="total-turno"><span>{t.tickets_n} ticket{t.tickets_n === 1 ? '' : 's'} cargado{t.tickets_n === 1 ? '' : 's'}</span><b>{formatMonto(t.tickets_suma)}</b></div>
-              <FormTicket accion={cargarTicket} fotoObligatoria={cfg.foto_obligatoria} />
+              {porTipo.length > 0 && cfg.tipos_ticket.length > 1 && <p className="por-tipo">{porTipo.map((x) => <span key={x.tipo}>{x.tipo}: <b>{formatMonto(x.suma)}</b> ({x.n})</span>)}</p>}
+              <FormTicket accion={cargarTicket} fotoObligatoria={cfg.foto_obligatoria} tipos={cfg.tipos_ticket} />
             </>)}
           {paso(4, 'Conteo del mediodía', !!t.conteo_at, false,
             t.conteo_at
@@ -125,6 +127,7 @@ export default async function Caja() {
                 <li key={g.id} className={g.anulada_at ? 'anulado' : ''}>
                   <span className="t">{hora(g.creado_at)}</span>
                   <span className="m">{formatMonto(g.monto)}</span>
+                  {g.tipo && <span className="pill idle">{g.tipo}</span>}
                   {g.foto ? <a href={`/fotos/${g.id}`} target="_blank">Ver foto</a> : <span className="tenue">Sin foto</span>}
                   {g.anulada_at
                     ? <span className="pill idle fin">Anulado: {g.anulada_motivo}</span>

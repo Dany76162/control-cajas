@@ -79,15 +79,19 @@ try {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   await c.fill('#ticket-monto', '100.000');
   await c.waitForSelector('text=Vas a cargar');
+  assert.ok(await c.locator('button:has-text("Cargar ticket")').isDisabled(), 'sin elegir el tipo no se puede cargar');
+  await c.check('#ticket-tipo-0');
   await c.setInputFiles('#ticket-foto', { name: 'ticket.png', mimeType: 'image/png', buffer: png });
   await c.click('button:has-text("Cargar ticket")');
+  await c.waitForSelector('text=Ticket de Pago Fácil de');
   await c.waitForSelector('text=Llevás 1 ticket por');
   await c.waitForSelector('a:has-text("Ver foto")'); ok('ticket con foto cargado desde el formulario');
-  await c.fill('#ticket-monto', '2.000.000'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '2.000.000'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 2 tickets por');
-  await c.fill('#ticket-monto', '200000'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '200000'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 3 tickets por');
   assert.match((await c.locator('.total-turno').innerText()).replace(/\s+/g, ' '), /3 tickets cargados \$\s2\.300\.000/); ok('los tickets se van sumando');
+  assert.match((await c.locator('.por-tipo').innerText()).replace(/\s+/g, ' '), /Western Union: \$\s2\.200\.000 \(2\).*Pago Fácil: \$\s100\.000 \(1\)/); ok('el cajero ve el total separado por Pago Fácil y Western Union');
   const malo = c.locator('.tickets li', { hasText: '2.000.000' });
   await malo.locator('summary').click();
   await malo.locator('input[name=motivo]').fill('Puse un cero de más');
@@ -293,9 +297,10 @@ try {
 
   // En vivo: un ticket nuevo aparece solo en el panel
   await m.goto(BASE + '/central');
-  await c.fill('#ticket-monto', '10000'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '10000'); await c.check('#ticket-tipo-0'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 3 tickets por');
   await m.waitForSelector('text=1.960.000', { timeout: 30000 }); ok('el panel de la central se actualiza solo con el ticket nuevo');
+  assert.match((await m.locator('.tile.main').innerText()).replace(/\s+/g, ' '), /Western Union: \$\s200\.000 · Pago Fácil: \$\s110\.000/); ok('el panel de la central separa lo recaudado por tipo de ticket');
 
   // Cierre que no coincide con los tickets
   await c.fill('#monto-cierre', '320000'); await c.check('#confirmo'); await c.click('button:has-text("Cerrar caja")');

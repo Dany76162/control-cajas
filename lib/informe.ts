@@ -32,6 +32,7 @@ export type Informe = {
   diferencias: { fecha: string; sucursal: string; caja: number | null; cajero: string; tickets: number; cierre: number; diferencia: number }[];
   correcciones: { cuando: Date; fecha: string; sucursal: string; caja: number | null; cajero: string; campo: string; anterior: number | null; nuevo: number | null; motivo: string; quien: string }[];
   total: { recaudado: number; turnos: number; tickets: number; conDiferencia: number; sumaDiferencias: number };
+  porTipo: { sucursal: string; tipo: string; n: number; suma: number }[];
 };
 
 const CAMPOS: Record<string, string> = { monto_inicial: 'Cambio inicial', monto_conteo: 'Conteo del mediodía', monto_cierre: 'Total de cierre' };
@@ -107,9 +108,12 @@ export async function datosInforme(mes: string): Promise<Informe> {
     from correcciones k join turnos t on t.id = k.turno_id join sucursales s on s.id = t.sucursal_id join usuarios u on u.id = t.usuario_id
     join usuarios a on a.id = k.usuario_id left join cajas c on c.id = t.caja_id where t.fecha between $1 and $2 order by k.creado_at`, [desde, hasta]))
     .map((k) => ({ ...k, campo: CAMPOS[k.campo] ?? k.campo }));
+  const porTipo = await q<{ sucursal: string; tipo: string; n: number; suma: number }>(
+    `select s.nombre as sucursal, coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma from cargas g join turnos t on t.id = g.turno_id
+     join sucursales s on s.id = t.sucursal_id where g.anulada_at is null and t.fecha between $1 and $2 group by 1, 2 order by 1, 2`, [desde, hasta]);
   const suma = (f: (s: FilaSucursal) => number) => redondo(sucursales.reduce((n, s) => n + f(s), 0));
   return {
-    mes, desde, hasta, parcial: hoy <= hasta, sucursales, porDia: [...dias.values()].map((d) => ({ ...d, recaudado: redondo(d.recaudado) })), personal, licencias, diferencias, correcciones,
+    mes, desde, hasta, parcial: hoy <= hasta, sucursales, porDia: [...dias.values()].map((d) => ({ ...d, recaudado: redondo(d.recaudado) })), personal, licencias, diferencias, correcciones, porTipo,
     total: { recaudado: suma((s) => s.recaudado), turnos: suma((s) => s.turnos), tickets: suma((s) => s.tickets), conDiferencia: suma((s) => s.conDiferencia), sumaDiferencias: suma((s) => s.sumaDiferencias) },
   };
 }
@@ -133,6 +137,14 @@ export async function construirInforme(mes: string): Promise<Buffer> {
   r.addRow(['Total', '', '', '', i.total.turnos, i.total.tickets, i.total.recaudado, i.total.conDiferencia, i.total.sumaDiferencias, '']).font = { bold: true };
   r.getColumn(7).numFmt = plata; r.getColumn(9).numFmt = plata;
   r.addRow([]);
+  if (i.porTipo.some((x) => x.tipo !== 'Sin tipo')) {
+    r.addRow(['Tickets por tipo']).font = { bold: true };
+    r.addRow(['Sucursal', 'Tipo', '', '', '', 'Tickets', 'Monto']).font = { bold: true };
+    for (const x of i.porTipo) r.addRow([x.sucursal, x.tipo, '', '', '', x.n, x.suma]);
+    const tipos = [...new Set(i.porTipo.map((x) => x.tipo))];
+    for (const tp of tipos) r.addRow([`Total ${tp}`, '', '', '', '', i.porTipo.filter((x) => x.tipo === tp).reduce((n, x) => n + x.n, 0), redondo(i.porTipo.filter((x) => x.tipo === tp).reduce((n, x) => n + x.suma, 0))]).font = { bold: true };
+    r.addRow([]);
+  }
   r.addRow(['Recaudado es el dinero cobrado en las cajas. No descuenta rendiciones ni incluye sueldos, gastos o comisiones.']).font = { italic: true };
 
   const hoja = (nombre: string, columnas: Partial<ExcelJS.Column>[]) => {

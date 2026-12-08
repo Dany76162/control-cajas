@@ -14,7 +14,7 @@ import { revalidatePath } from 'next/cache';
 import { randomBytes } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { pool, q, HOY_SQL, getConfig } from '@/lib/db';
+import { pool, q, HOY_SQL, getConfig, leerTipos } from '@/lib/db';
 import { FOTOS_DIR } from '@/lib/fotos';
 import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
 import { parseMonto, formatMonto } from '@/lib/monto';
@@ -175,6 +175,11 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
   if (monto === null || monto <= 0) return { error: MONTO_INVALIDO };
   const [t] = await q(`select id from turnos where usuario_id = $1 and cierre_at is null and caja_id is not null`, [u.id]);
   if (!t) return { error: 'No tenés una caja abierta.' };
+  const cfg = await getConfig();
+  let tipo: string | null = txt(f, 'tipo') || null;
+  if (cfg.tipos_ticket.length === 1) tipo = cfg.tipos_ticket[0];
+  else if (cfg.tipos_ticket.length > 1 && (!tipo || !cfg.tipos_ticket.includes(tipo))) return { error: `Elegí de qué es el ticket: ${cfg.tipos_ticket.join(' o ')}.` };
+  else if (cfg.tipos_ticket.length === 0) tipo = null;
   const foto = f.get('foto');
   let archivo: string | null = null;
   if (foto instanceof File && foto.size > 0) {
@@ -183,11 +188,11 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
     archivo = `${t.id}-${randomBytes(8).toString('hex')}.jpg`;
     await mkdir(/*turbopackIgnore: true*/ FOTOS_DIR, { recursive: true });
     await writeFile(join(/*turbopackIgnore: true*/ FOTOS_DIR, archivo), buf);
-  } else if ((await getConfig()).foto_obligatoria) return { error: 'Sacale una foto al ticket para poder cargarlo.' };
-  await q(`insert into cargas (turno_id, monto, foto) values ($1, $2, $3)`, [t.id, monto, archivo]);
+  } else if (cfg.foto_obligatoria) return { error: 'Sacale una foto al ticket para poder cargarlo.' };
+  await q(`insert into cargas (turno_id, monto, foto, tipo) values ($1, $2, $3, $4)`, [t.id, monto, archivo, tipo]);
   const [s] = await q(`select count(*)::int as n, sum(monto) as suma from cargas where turno_id = $1 and anulada_at is null`, [t.id]);
   listo();
-  return { ok: `Ticket de ${formatMonto(monto)} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
+  return { ok: `Ticket${tipo ? ` de ${tipo}` : ''} de ${formatMonto(monto)} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
 }
 
 export async function anularTicket(_: Resultado, f: FormData): Promise<Resultado> {
@@ -215,7 +220,7 @@ export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultad
   if (!Number.isInteger(vdesde) || vdesde < 2000 || vdesde > 2100) return { error: 'El año desde el que se acumulan las vacaciones no es válido.' };
   const topeRaw = txt(f, 'vacaciones_tope'), tope = topeRaw === '' ? null : Number(topeRaw);
   if (tope !== null && (!Number.isInteger(tope) || tope < 0 || tope > 400)) return { error: 'El tope de días que pasan al año siguiente tiene que ser un número entero, o quedar vacío para no poner tope.' };
-  await q(`insert into config (clave, valor) values ('vacaciones_desde', $1), ('vacaciones_tope', $2) on conflict (clave) do update set valor = excluded.valor`, [String(vdesde), tope === null ? '' : String(tope)]);
+  await q(`insert into config (clave, valor) values ('vacaciones_desde', $1), ('vacaciones_tope', $2), ('tipos_ticket', $3) on conflict (clave) do update set valor = excluded.valor`, [String(vdesde), tope === null ? '' : String(tope), leerTipos(txt(f, 'tipos_ticket')).join(', ')]);
   await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2), ('presente_restringido', $3) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0', f.get('presente_restringido') === 'on' ? '1' : '0']);
   listo();
   return { ok: 'Configuración guardada.' };

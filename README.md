@@ -80,6 +80,10 @@ La pantalla de instalación solo existe mientras no haya ningún usuario de la c
 
 Variable `LIMPIAR_DATOS=BORRAR-AAAA-MM-DD` con la fecha de hoy (Argentina) y desplegar. Borra actividad, fotos, licencias, feriados, equipos, cajeros, sucursales y cajas; conserva los usuarios de la central y la configuración. Corre solo ese día y una única vez. No se puede deshacer.
 
+## Tipos de ticket
+
+Cada ticket lleva su tipo (por defecto «Pago Fácil» y «Western Union»; la lista se edita en Administración → Configuración, separada por comas; vacía, no se distinguen). El cajero lo elige en cada ticket. Los totales por tipo aparecen en la pantalla del cajero, el detalle del turno, el panel, el Excel (columna Tipo y hoja «Por tipo de ticket») y el informe del contador. Los tickets anteriores a esta función figuran como «Sin tipo».
+
 ## Reglas
 
 - Un turno es un cajero en una caja. Una caja puede tener varios turnos por día, nunca dos abiertos a la vez.
