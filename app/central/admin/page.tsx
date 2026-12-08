@@ -113,9 +113,9 @@ export default async function Admin() {
               <FormAccion accion={guardarUsuario} boton="Guardar" clase="form rejilla">
                 <input type="hidden" name="id" value={u.id} />
                 <label htmlFor={`un${u.id}`}>Nombre y apellido<input id={`un${u.id}`} name="nombre" defaultValue={u.nombre} required /></label>
-                <label htmlFor={`ur${u.id}`}>Rol<select id={`ur${u.id}`} name="rol" defaultValue={u.rol}><option value="cajero">Cajero</option><option value="central">Central</option></select></label>
-                <label htmlFor={`uc${u.id}`}>Caja asignada<select id={`uc${u.id}`} name="caja_id" defaultValue={u.caja_id ?? ''}><option value="">Sin caja fija (elige al abrir)</option>{opcionesCaja}</select></label>
-                <label htmlFor={`us${u.id}`}>Sucursal habitual, si no tiene caja fija<select id={`us${u.id}`} name="sucursal_id" defaultValue={u.sucursal_id ?? ''}><option value="">Ninguna</option>{opciones}</select></label>
+                <label htmlFor={`ur${u.id}`}>Rol<select key={u.rol} id={`ur${u.id}`} name="rol" defaultValue={u.rol}><option value="cajero">Cajero</option><option value="central">Central</option></select></label>
+                <label htmlFor={`uc${u.id}`}>Caja asignada<select key={u.caja_id ?? 0} id={`uc${u.id}`} name="caja_id" defaultValue={u.caja_id ?? ''}><option value="">Sin caja fija (elige al abrir)</option>{opcionesCaja}</select></label>
+                <label htmlFor={`us${u.id}`}>Sucursal habitual, si no tiene caja fija<select key={u.sucursal_id ?? 0} id={`us${u.id}`} name="sucursal_id" defaultValue={u.sucursal_id ?? ''}><option value="">Ninguna</option>{opciones}</select></label>
                 {diasCampos(u.id, u.dias)}
                 <label htmlFor={`ui${u.id}`}>Fecha de ingreso<input id={`ui${u.id}`} name="fecha_ingreso" type="date" defaultValue={u.fecha_ingreso ?? ''} /></label>
                 <label htmlFor={`uv${u.id}`}>Días de vacaciones por año (vacío: según antigüedad)<input id={`uv${u.id}`} name="vacaciones_dias" type="number" min={0} max={60} defaultValue={u.vacaciones_dias ?? ''} /></label>
