@@ -146,3 +146,10 @@ alter table cargas add column if not exists foto_drive_at timestamptz;
 -- Tipo de ticket (por ejemplo Pago Fácil o Western Union). La lista se edita en Configuración.
 alter table cargas add column if not exists tipo text;
 insert into config (clave, valor) values ('tipos_ticket', 'Pago Fácil, Western Union') on conflict do nothing;
+-- Cierre de caja separado por tipo de ticket: lo contado de cada tipo. turnos.monto_cierre guarda la suma.
+create table if not exists cierres_tipo (
+  turno_id int not null references turnos(id),
+  tipo text not null,
+  monto numeric(14,2) not null check (monto >= 0),
+  primary key (turno_id, tipo)
+);

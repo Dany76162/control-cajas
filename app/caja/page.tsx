@@ -1,5 +1,5 @@
 import { exigir } from '@/lib/auth';
-import { q, getConfig, TICKETS_SQL, ticketsPorTipo } from '@/lib/db';
+import { q, getConfig, TICKETS_SQL, ticketsPorTipo, cierrePorTipo } from '@/lib/db';
 import { hora, hoyAR, fechaCorta, fechaLarga, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { recaudado, type Turno } from '@/lib/estado';
@@ -92,6 +92,7 @@ export default async function Caja() {
   } else {
     const cargas = await q(`select * from cargas where turno_id = $1 order by creado_at desc`, [t.id]);
     const porTipo = await ticketsPorTipo('t.id = $1', [t.id]);
+    const cierre = await cierrePorTipo(t.id, cfg.tipos_ticket);
     const hay = (t.tickets_n ?? 0) > 0;
     cuerpo = (
       <section className="panel">
@@ -112,8 +113,19 @@ export default async function Caja() {
                 </FormAccion>)}
           {paso(5, 'Cierre de caja', false, false,
             <FormAccion accion={cerrarCaja} boton="Cerrar caja" secundario>
-              <label htmlFor="monto-cierre">Total recaudado contado en caja, sin el cambio inicial ($)<input id="monto-cierre" name="monto" inputMode="decimal" autoComplete="off" placeholder="Ej.: 1650000" required /></label>
-              {hay && <p className="ayuda">Tiene que coincidir con la suma de tus tickets: {formatMonto(t.tickets_suma)}.</p>}
+              {cierre.length > 1
+                ? <>
+                    <p className="ayuda">Contá por separado lo de cada tipo, sin el cambio inicial. Si de alguno no hubo, poné 0.</p>
+                    {cierre.map((x, i) => (
+                      <label key={x.tipo} htmlFor={`monto-cierre-${i}`}>Contado de {x.tipo} ($){hay && <span className="tenue"> · tus tickets suman {formatMonto(x.suma)}</span>}
+                        <input id={`monto-cierre-${i}`} name={`monto_tipo_${i}`} inputMode="decimal" autoComplete="off" placeholder="Ej.: 850000" required />
+                      </label>
+                    ))}
+                  </>
+                : <>
+                    <label htmlFor="monto-cierre">Total recaudado contado en caja, sin el cambio inicial ($)<input id="monto-cierre" name="monto" inputMode="decimal" autoComplete="off" placeholder="Ej.: 1650000" required /></label>
+                    {hay && <p className="ayuda">Tiene que coincidir con la suma de tus tickets: {formatMonto(t.tickets_suma)}.</p>}
+                  </>}
               <label htmlFor="confirmo" className="check"><input id="confirmo" name="confirmo" type="checkbox" /> Confirmo el cierre. Después solo la central puede corregirlo.</label>
               {hay && <label htmlFor="con_diferencia" className="check"><input id="con_diferencia" name="con_diferencia" type="checkbox" /> Cierro con diferencia (el contado no coincide con los tickets)</label>}
               {!t.conteo_at && <p className="ayuda">Si tu turno termina antes del mediodía o empezó a la tarde, podés cerrar sin cargar el conteo.</p>}

@@ -43,6 +43,8 @@ assert.match(r.headers.get('content-disposition'), new RegExp(`informe_contador_
 const wb = new ExcelJS.Workbook();
 await wb.xlsx.load(Buffer.from(await r.arrayBuffer()));
 assert.deepEqual(wb.worksheets.map((h) => h.name), ['Resumen', 'Recaudación por día', 'Personal', 'Licencias', 'Diferencias de caja', 'Correcciones']);
+let detalles = ''; wb.getWorksheet('Diferencias de caja').eachRow((f) => { detalles += ' ' + (f.getCell(8).value ?? ''); });
+assert.match(detalles, /Western Union: sobran 10000/, 'la hoja de diferencias dice en qué tipo está la diferencia');
 const res = wb.getWorksheet('Resumen');
 let total = null; res.eachRow((f) => { if (f.getCell(1).value === 'Total') total = f.getCell(7).value; });
 assert.ok(total > 0, 'el total recaudado del mes es mayor que cero');

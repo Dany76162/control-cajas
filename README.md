@@ -110,3 +110,7 @@ npm run dev
 npm run prueba         # reglas: montos, estados, teléfonos, días y vacaciones
 npm run prueba:flujo   # punta a punta; necesita la app corriendo (BASE) con una base recién creada con migrar + demo y central/central1234
 ```
+
+## Cierre separado por tipo de ticket
+
+Cuando hay más de un tipo de ticket (por ejemplo Pago Fácil y Western Union), el cajero cuenta y carga al cierre lo de cada tipo por separado. El sistema compara cada monto con los tickets de ese tipo, así se detecta un error aunque el total general coincida. La central ve en el detalle del turno en qué tipo está la diferencia y puede corregir cada monto. El Excel y el informe del contador también lo muestran. Los turnos cerrados antes de esta versión conservan su total único.

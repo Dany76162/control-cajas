@@ -20,7 +20,11 @@ export const HOY_SQL = `(now() at time zone '${TZ}')::date`;
 
 // Columnas calculadas de un turno (alias t): cantidad y suma de tickets no anulados.
 export const TICKETS_SQL = `(select count(*)::int from cargas g where g.turno_id = t.id and g.anulada_at is null) as tickets_n,
-  (select coalesce(sum(g.monto), 0) from cargas g where g.turno_id = t.id and g.anulada_at is null) as tickets_suma`;
+  (select coalesce(sum(g.monto), 0) from cargas g where g.turno_id = t.id and g.anulada_at is null) as tickets_suma,
+  (select coalesce(sum(abs(coalesce(k.monto, 0) - coalesce(x.suma, 0))), 0)
+     from (select tipo, monto from cierres_tipo where turno_id = t.id) k
+     full join (select coalesce(tipo, 'Sin tipo') as tipo, sum(monto) as suma from cargas where turno_id = t.id and anulada_at is null group by 1) x using (tipo)
+     where exists (select 1 from cierres_tipo where turno_id = t.id)) as dif_tipos`;
 
 export async function getConfig(): Promise<{ monto_inicial: number; foto_obligatoria: boolean; presente_restringido: boolean; vacaciones_desde: number; vacaciones_tope: number | null; tipos_ticket: string[] }> {
   const r = Object.fromEntries((await q(`select clave, valor from config where clave not like 'logo\\_%'`)).map((x) => [x.clave, x.valor]));
@@ -37,4 +41,17 @@ export type PorTipo = { tipo: string; n: number; suma: number };
 export async function ticketsPorTipo(condicion: string, params: unknown[]): Promise<PorTipo[]> {
   return q<PorTipo>(`select coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma from cargas g join turnos t on t.id = g.turno_id
     where g.anulada_at is null and ${condicion} group by 1 order by 3 desc`, params);
+}
+
+export type CierreTipo = { tipo: string; n: number; suma: number; contado: number | null };
+// Por cada tipo de un turno: tickets cargados y lo contado al cierre (null si todavía no se cerró por tipo).
+// Los tipos son los de la configuración más los que ya tenga el turno en sus tickets o en su cierre.
+export async function cierrePorTipo(turnoId: number, tipos: string[]): Promise<CierreTipo[]> {
+  const tk = await ticketsPorTipo('t.id = $1', [turnoId]);
+  const ci = await q<{ tipo: string; monto: number }>(`select tipo, monto from cierres_tipo where turno_id = $1`, [turnoId]);
+  const todos = [...new Set([...tipos, ...tk.map((x) => x.tipo), ...ci.map((x) => x.tipo)])];
+  return todos.map((tipo) => {
+    const a = tk.find((x) => x.tipo === tipo), b = ci.find((x) => x.tipo === tipo);
+    return { tipo, n: a?.n ?? 0, suma: a?.suma ?? 0, contado: b ? b.monto : null };
+  });
 }

@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { q, TICKETS_SQL } from './db';
 import { hoyAR, fechaCorta, diaHora } from './fecha';
-import { recaudado, diferencia, type Turno } from './estado';
+import { recaudado, diferencia, type Turno, conDiferencia } from './estado';
 import { trabaja } from './dias';
 import { getMarca, NOMBRE_APP } from './marca';
 
@@ -29,7 +29,7 @@ export type Informe = {
   mes: string; desde: string; hasta: string; parcial: boolean;
   sucursales: FilaSucursal[]; porDia: { fecha: string; sucursal: string; turnos: number; recaudado: number }[]; personal: FilaPersonal[];
   licencias: { nombre: string; sucursal: string; tipo: string; desde: string; hasta: string; dias: number; nota: string }[];
-  diferencias: { fecha: string; sucursal: string; caja: number | null; cajero: string; tickets: number; cierre: number; diferencia: number }[];
+  diferencias: { fecha: string; sucursal: string; caja: number | null; cajero: string; tickets: number; cierre: number; diferencia: number; detalle: string }[];
   correcciones: { cuando: Date; fecha: string; sucursal: string; caja: number | null; cajero: string; campo: string; anterior: number | null; nuevo: number | null; motivo: string; quien: string }[];
   total: { recaudado: number; turnos: number; tickets: number; conDiferencia: number; sumaDiferencias: number };
   porTipo: { sucursal: string; tipo: string; n: number; suma: number }[];
@@ -52,6 +52,22 @@ export async function datosInforme(mes: string): Promise<Informe> {
   const sucs = new Map<number, FilaSucursal & { fechas: Set<string> }>();
   const dias = new Map<string, { fecha: string; sucursal: string; turnos: number; recaudado: number }>();
   const diferencias: Informe['diferencias'] = [];
+  // Cierres por tipo que no coinciden con sus tickets, para explicar cada diferencia.
+  const detalleDif = new Map<number, string>();
+  const contadoTipo = await q<{ turno_id: number; tipo: string; monto: number }>(
+    `select k.turno_id, k.tipo, k.monto from cierres_tipo k join turnos t on t.id = k.turno_id where t.fecha between $1 and $2`, [desde, hasta]);
+  const ticketsTipo = await q<{ turno_id: number; tipo: string; suma: number }>(
+    `select g.turno_id, coalesce(g.tipo, 'Sin tipo') as tipo, sum(g.monto) as suma from cargas g join turnos t on t.id = g.turno_id
+     where g.anulada_at is null and t.fecha between $1 and $2 group by 1, 2`, [desde, hasta]);
+  for (const turnoId of new Set(contadoTipo.map((x) => x.turno_id))) {
+    const tipos = [...new Set([...contadoTipo, ...ticketsTipo].filter((x) => x.turno_id === turnoId).map((x) => x.tipo))].sort();
+    const partes: string[] = [];
+    for (const tipo of tipos) {
+      const d = redondo((contadoTipo.find((x) => x.turno_id === turnoId && x.tipo === tipo)?.monto ?? 0) - (ticketsTipo.find((x) => x.turno_id === turnoId && x.tipo === tipo)?.suma ?? 0));
+      if (d) partes.push(`${tipo}: ${d > 0 ? 'sobran' : 'faltan'} ${Math.abs(d)}`);
+    }
+    if (partes.length) detalleDif.set(turnoId, partes.join('; '));
+  }
   for (const t of turnos) {
     const s = sucs.get(t.sucursal_id) ?? { id: t.sucursal_id, sucursal: t.sucursal, direccion: t.direccion, localidad: t.localidad, dias: 0, turnos: 0, tickets: 0, recaudado: 0, conDiferencia: 0, sumaDiferencias: 0, sinCerrar: 0, fechas: new Set<string>() };
     sucs.set(t.sucursal_id, s);
@@ -63,9 +79,9 @@ export async function datosInforme(mes: string): Promise<Informe> {
     s.fechas.add(t.fecha); s.turnos++; s.tickets += t.tickets_n ?? 0; s.recaudado += rec;
     d.turnos++; d.recaudado += rec;
     if (!t.cierre_at && t.fecha < hoy) s.sinCerrar++;
-    if (dif) {
-      s.conDiferencia++; s.sumaDiferencias += dif;
-      diferencias.push({ fecha: t.fecha, sucursal: t.sucursal, caja: t.numero ?? null, cajero: t.cajero, tickets: t.tickets_suma ?? 0, cierre: t.monto_cierre ?? 0, diferencia: dif });
+    if (conDiferencia(t)) {
+      s.conDiferencia++; s.sumaDiferencias += dif ?? 0;
+      diferencias.push({ fecha: t.fecha, sucursal: t.sucursal, caja: t.numero ?? null, cajero: t.cajero, tickets: t.tickets_suma ?? 0, cierre: t.monto_cierre ?? 0, diferencia: dif ?? 0, detalle: detalleDif.get(t.id) ?? '' });
     }
   }
   const sucursales = [...sucs.values()].map(({ fechas, ...s }) => ({ ...s, dias: fechas.size, recaudado: redondo(s.recaudado), sumaDiferencias: redondo(s.sumaDiferencias) })).sort((a, b) => a.sucursal.localeCompare(b.sucursal));
@@ -107,7 +123,7 @@ export async function datosInforme(mes: string): Promise<Informe> {
   const correcciones = (await q(`select k.creado_at as cuando, t.fecha::text as fecha, s.nombre as sucursal, c.numero as caja, u.nombre as cajero, k.campo, k.anterior, k.nuevo, k.motivo, a.nombre as quien
     from correcciones k join turnos t on t.id = k.turno_id join sucursales s on s.id = t.sucursal_id join usuarios u on u.id = t.usuario_id
     join usuarios a on a.id = k.usuario_id left join cajas c on c.id = t.caja_id where t.fecha between $1 and $2 order by k.creado_at`, [desde, hasta]))
-    .map((k) => ({ ...k, campo: CAMPOS[k.campo] ?? k.campo }));
+    .map((k) => ({ ...k, campo: CAMPOS[k.campo] ?? (k.campo.startsWith('cierre:') ? `Cierre de ${k.campo.slice(7)}` : k.campo) }));
   const porTipo = await q<{ sucursal: string; tipo: string; n: number; suma: number }>(
     `select s.nombre as sucursal, coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma from cargas g join turnos t on t.id = g.turno_id
      join sucursales s on s.id = t.sucursal_id where g.anulada_at is null and t.fecha between $1 and $2 group by 1, 2 order by 1, 2`, [desde, hasta]);
@@ -163,7 +179,7 @@ export async function construirInforme(mes: string): Promise<Buffer> {
   for (const x of i.personal) p.addRow(x);
   const l = hoja('Licencias', [{ header: 'Empleado', key: 'nombre', width: 26 }, { header: 'Sucursal', key: 'sucursal', width: 22 }, { header: 'Tipo', key: 'tipo', width: 22 }, { header: 'Desde', key: 'desde', width: 12 }, { header: 'Hasta', key: 'hasta', width: 12 }, { header: 'Días en el mes', key: 'dias', width: 15 }, { header: 'Nota', key: 'nota', width: 40 }]);
   for (const x of i.licencias) l.addRow({ ...x, desde: fechaCorta(x.desde), hasta: fechaCorta(x.hasta) });
-  const f = hoja('Diferencias de caja', [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 22 }, { header: 'Caja', key: 'caja', width: 7 }, { header: 'Cajero', key: 'cajero', width: 26 }, { header: 'Suma de tickets', key: 'tickets', width: 16 }, { header: 'Total contado al cierre', key: 'cierre', width: 22 }, { header: 'Diferencia', key: 'diferencia', width: 14 }]);
+  const f = hoja('Diferencias de caja', [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 22 }, { header: 'Caja', key: 'caja', width: 7 }, { header: 'Cajero', key: 'cajero', width: 26 }, { header: 'Suma de tickets', key: 'tickets', width: 16 }, { header: 'Total contado al cierre', key: 'cierre', width: 22 }, { header: 'Diferencia', key: 'diferencia', width: 14 }, { header: 'Detalle por tipo', key: 'detalle', width: 50 }]);
   for (const x of i.diferencias) f.addRow({ ...x, fecha: fechaCorta(x.fecha) });
   for (const k of ['tickets', 'cierre', 'diferencia']) f.getColumn(k).numFmt = plata;
   const c = hoja('Correcciones', [{ header: 'Corregido el', key: 'cuando', width: 22 }, { header: 'Fecha del turno', key: 'fecha', width: 15 }, { header: 'Sucursal', key: 'sucursal', width: 22 }, { header: 'Caja', key: 'caja', width: 7 }, { header: 'Cajero', key: 'cajero', width: 26 },

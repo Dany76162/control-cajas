@@ -39,7 +39,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   tk.getColumn('monto').numFmt = '#,##0.00';
   // Recaudación de tickets por tipo, por día y sucursal.
   const pt = wb.addWorksheet('Por tipo de ticket');
-  pt.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Tipo', key: 'tipo', width: 18 }, { header: 'Tickets', key: 'n', width: 9 }, { header: 'Monto', key: 'monto', width: 16 }];
+  pt.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Tipo', key: 'tipo', width: 18 }, { header: 'Tickets', key: 'n', width: 9 }, { header: 'Monto', key: 'monto', width: 16 }, { header: 'Contado al cierre', key: 'contado', width: 18 }, { header: 'Diferencia', key: 'dif', width: 14 }];
   const gt = new Map<string, any>();
   for (const g of cargas) {
     if (g.anulada_at) continue;
@@ -48,8 +48,16 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
     x.n++; x.monto += g.monto;
     gt.set(k, x);
   }
+  const cierres = await q(`select t.fecha, s.nombre as sucursal, k.tipo, sum(k.monto) as contado from cierres_tipo k join turnos t on t.id = k.turno_id
+    join sucursales s on s.id = t.sucursal_id where t.fecha between $1 and $2 group by 1, 2, 3`, [desde, hasta]);
+  for (const k of cierres) {
+    const clave = `${k.fecha}|${k.sucursal}|${k.tipo === 'Sin tipo' ? '' : k.tipo}`;
+    const x = gt.get(clave) ?? { fecha: fechaCorta(k.fecha), sucursal: k.sucursal, tipo: k.tipo, n: 0, monto: 0 };
+    x.contado = k.contado; x.dif = Math.round((k.contado - x.monto) * 100) / 100;
+    gt.set(clave, x);
+  }
   for (const x of gt.values()) pt.addRow(x);
-  pt.getColumn('monto').numFmt = '#,##0.00';
+  for (const c of ['monto', 'contado', 'dif']) pt.getColumn(c).numFmt = '#,##0.00';
   const pr = wb.addWorksheet('Presentismo');
   pr.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'cajero', width: 24 }, { header: 'Entrada', key: 'entrada', width: 10 }, { header: 'Salida', key: 'salida', width: 10 }, { header: 'Estado', key: 'estado', width: 30 }];
   const asist = new Map<string, any>();

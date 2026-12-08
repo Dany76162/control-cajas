@@ -14,7 +14,7 @@ import { revalidatePath } from 'next/cache';
 import { randomBytes } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { pool, q, HOY_SQL, getConfig, leerTipos } from '@/lib/db';
+import { pool, q, HOY_SQL, getConfig, leerTipos, cierrePorTipo } from '@/lib/db';
 import { FOTOS_DIR } from '@/lib/fotos';
 import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
 import { parseMonto, formatMonto } from '@/lib/monto';
@@ -143,18 +143,48 @@ export async function cargarConteo(_: Resultado, f: FormData): Promise<Resultado
 export async function cerrarCaja(_: Resultado, f: FormData): Promise<Resultado> {
   const u = await sesion('cajero');
   if (!u) return SIN_PERMISO;
-  const monto = parseMonto(txt(f, 'monto'));
-  if (monto === null) return { error: MONTO_INVALIDO };
-  if (f.get('confirmo') !== 'on') return { error: 'Marcá la casilla para confirmar el cierre.' };
   const [t] = await q(`select t.id, t.monto_conteo, (select count(*)::int from cargas g where g.turno_id = t.id and g.anulada_at is null) as n,
     (select coalesce(sum(g.monto), 0) from cargas g where g.turno_id = t.id and g.anulada_at is null) as suma
     from turnos t where t.usuario_id = $1 and t.cierre_at is null and t.caja_id is not null`, [u.id]);
   if (!t) return { error: 'No tenés una caja abierta.' };
-  if (t.n > 0 && monto !== t.suma && f.get('con_diferencia') !== 'on')
-    return { error: `El total que escribiste (${formatMonto(monto)}) no coincide con la suma de tus tickets (${formatMonto(t.suma)}). Diferencia: ${formatMonto(Math.abs(monto - t.suma))}. Revisá el monto o los tickets. Si está bien así, marcá "Cierro con diferencia".` };
+  // Con más de un tipo de ticket, se cuenta y se cierra cada tipo por separado; el total es la suma.
+  const tipos = await cierrePorTipo(t.id, (await getConfig()).tipos_ticket);
+  const porTipo = tipos.length > 1;
+  const contados: { tipo: string; monto: number; suma: number }[] = [];
+  let monto: number | null;
+  if (porTipo) {
+    for (const [i, x] of tipos.entries()) {
+      const m = parseMonto(txt(f, `monto_tipo_${i}`));
+      if (m === null) return { error: `Escribí lo contado de ${x.tipo} en pesos (0 si no hubo), por ejemplo 850000 o 850.000,50.` };
+      contados.push({ tipo: x.tipo, monto: m, suma: x.suma });
+    }
+    monto = Math.round(contados.reduce((n, x) => n + x.monto, 0) * 100) / 100;
+  } else {
+    monto = parseMonto(txt(f, 'monto'));
+    if (monto === null) return { error: MONTO_INVALIDO };
+  }
+  if (f.get('confirmo') !== 'on') return { error: 'Marcá la casilla para confirmar el cierre.' };
+  if (t.n > 0 && f.get('con_diferencia') !== 'on') {
+    const mal = contados.filter((x) => x.monto !== x.suma);
+    if (mal.length)
+      return { error: `Lo contado no coincide con tus tickets: ${mal.map((x) => `${x.tipo}: contaste ${formatMonto(x.monto)} y los tickets suman ${formatMonto(x.suma)} (diferencia ${formatMonto(Math.abs(x.monto - x.suma))})`).join('; ')}. Revisá los montos o los tickets. Si está bien así, marcá "Cierro con diferencia".` };
+    if (!porTipo && monto !== t.suma)
+      return { error: `El total que escribiste (${formatMonto(monto)}) no coincide con la suma de tus tickets (${formatMonto(t.suma)}). Diferencia: ${formatMonto(Math.abs(monto - t.suma))}. Revisá el monto o los tickets. Si está bien así, marcá "Cierro con diferencia".` };
+  }
   if (t.monto_conteo !== null && monto < t.monto_conteo)
-    return { error: `El total del turno no puede ser menor que el conteo del mediodía (${formatMonto(t.monto_conteo)}). Revisá el monto.` };
-  await q(`update turnos set cierre_at = now(), monto_cierre = $2 where id = $1 and cierre_at is null`, [t.id, monto]);
+    return { error: `El total del turno no puede ser menor que el conteo del mediodía (${formatMonto(t.monto_conteo)}). Revisá ${porTipo ? 'los montos' : 'el monto'}.` };
+  const cli = await pool.connect();
+  try {
+    await cli.query('begin');
+    const r = await cli.query(`update turnos set cierre_at = now(), monto_cierre = $2 where id = $1 and cierre_at is null`, [t.id, monto]);
+    if (r.rowCount) for (const x of contados) await cli.query(`insert into cierres_tipo (turno_id, tipo, monto) values ($1, $2, $3) on conflict (turno_id, tipo) do update set monto = excluded.monto`, [t.id, x.tipo, x.monto]);
+    await cli.query('commit');
+  } catch (e) {
+    await cli.query('rollback');
+    throw e;
+  } finally {
+    cli.release();
+  }
   listo();
   return null;
 }
@@ -266,6 +296,22 @@ export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultad
     if (m === null) return { error: MONTO_INVALIDO };
     nuevos[c] = m;
   }
+  // Cierre por tipo: los casilleros cierre_tipo_N corrigen lo contado de cada tipo; el total pasa a ser la suma.
+  const tiposTurno = await cierrePorTipo(id, (await getConfig()).tipos_ticket);
+  const cambiosTipo: { tipo: string; anterior: number | null; nuevo: number }[] = [];
+  for (const [i, x] of tiposTurno.entries()) {
+    const raw = txt(f, `cierre_tipo_${i}`);
+    if (raw === '') continue;
+    const m = parseMonto(raw);
+    if (m === null) return { error: MONTO_INVALIDO };
+    if (m !== x.contado) cambiosTipo.push({ tipo: x.tipo, anterior: x.contado, nuevo: m });
+  }
+  if (cambiosTipo.length) {
+    const faltan = tiposTurno.filter((x) => x.contado === null && !cambiosTipo.some((c) => c.tipo === x.tipo));
+    if (faltan.length) return { error: `Para cerrar por tipo, cargá lo contado de cada uno (0 si no hubo). Falta: ${faltan.map((x) => x.tipo).join(', ')}.` };
+    nuevos.monto_cierre = Math.round(tiposTurno.reduce((n, x) => n + (cambiosTipo.find((c) => c.tipo === x.tipo)?.nuevo ?? x.contado ?? 0), 0) * 100) / 100;
+  } else if (nuevos.monto_cierre !== null && tiposTurno.some((x) => x.contado !== null))
+    return { error: 'Este turno se cerró por tipo de ticket: corregí lo contado de cada tipo, no el total.' };
   const cli = await pool.connect();
   try {
     await cli.query('begin');
@@ -285,6 +331,11 @@ export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultad
       await cli.query(`insert into correcciones (turno_id, usuario_id, campo, anterior, nuevo, motivo) values ($1,$2,$3,$4,$5,$6)`, [id, u.id, c, t[c], nuevos[c], motivo]);
       const hora = c === 'monto_conteo' ? ', conteo_at = coalesce(conteo_at, now())' : c === 'monto_cierre' ? ', cierre_at = coalesce(cierre_at, now())' : '';
       await cli.query(`update turnos set ${c} = $2${hora} where id = $1`, [id, nuevos[c]]);
+    }
+    for (const c of cambiosTipo) {
+      cambios++;
+      await cli.query(`insert into correcciones (turno_id, usuario_id, campo, anterior, nuevo, motivo) values ($1,$2,$3,$4,$5,$6)`, [id, u.id, `cierre:${c.tipo}`, c.anterior, c.nuevo, motivo]);
+      await cli.query(`insert into cierres_tipo (turno_id, tipo, monto) values ($1, $2, $3) on conflict (turno_id, tipo) do update set monto = excluded.monto`, [id, c.tipo, c.nuevo]);
     }
     await cli.query('commit');
     if (!cambios) return { error: 'No cambiaste ningún monto. Escribí el valor nuevo solo en lo que quieras corregir.' };

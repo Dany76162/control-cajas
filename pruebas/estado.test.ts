@@ -25,4 +25,7 @@ const conTickets = { ...base, tickets_n: 2, tickets_suma: 300 };
 assert.equal(recaudado({ ...conTickets, monto_conteo: 999 }), 300, 'con tickets manda la suma');
 assert.equal(estadoTurno({ ...conTickets, cierre_at: ar(18), monto_cierre: 300 }, hoy, ar(19)).texto, 'Cerrado');
 assert.equal(estadoTurno({ ...conTickets, cierre_at: ar(18), monto_cierre: 250 }, hoy, ar(19)).texto, 'Cerrado con diferencia');
+const cerrado = { ...base, cierre_at: ar(18), monto_cierre: 300, tickets_n: 2, tickets_suma: 300 };
+assert.equal(estadoTurno({ ...cerrado, dif_tipos: 0 }, hoy, ar(19)).texto, 'Cerrado');
+assert.equal(estadoTurno({ ...cerrado, dif_tipos: 200 }, hoy, ar(19)).texto, 'Cerrado con diferencia', 'diferencias por tipo que se compensan en el total');
 console.log('estado con tickets: 3 casos OK');

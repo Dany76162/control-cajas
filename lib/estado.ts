@@ -9,7 +9,7 @@ export type Turno = {
   id: number; fecha: string; usuario_id: number; sucursal_id: number; caja_id: number | null;
   presente_at: Date; apertura_at: Date | null; monto_inicial: number | null;
   conteo_at: Date | null; monto_conteo: number | null; cierre_at: Date | null; monto_cierre: number | null;
-  cajero?: string; numero?: number | null; tickets_n?: number; tickets_suma?: number;
+  cajero?: string; numero?: number | null; tickets_n?: number; tickets_suma?: number; dif_tipos?: number;
 };
 export type Estado = { tono: 'ok' | 'warn' | 'crit' | 'idle'; texto: string; pendiente: boolean };
 
@@ -24,9 +24,14 @@ export function diferencia(t: Turno): number | null {
   return Math.round((t.monto_cierre - (t.tickets_suma ?? 0)) * 100) / 100;
 }
 
+// Hay diferencia si el total no coincide o, con cierre por tipo, si algún tipo no coincide (aunque se compensen entre sí).
+export function conDiferencia(t: Turno): boolean {
+  return !!diferencia(t) || (!!t.cierre_at && !!t.tickets_n && !!t.dif_tipos);
+}
+
 export function estadoTurno(t: Turno, hoy: string, ahora: Date = new Date()): Estado {
   if (t.cierre_at) {
-    if (diferencia(t)) return { tono: 'warn', texto: 'Cerrado con diferencia', pendiente: true };
+    if (conDiferencia(t)) return { tono: 'warn', texto: 'Cerrado con diferencia', pendiente: true };
     return { tono: 'idle', texto: t.caja_id ? 'Cerrado' : 'Salida registrada', pendiente: false };
   }
   if (t.fecha < hoy) return { tono: 'crit', texto: 'Sin cerrar', pendiente: true };

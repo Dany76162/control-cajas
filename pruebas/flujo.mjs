@@ -62,11 +62,11 @@ try {
   await a.fill('#monto-conteo', '850.000,50'); await a.click('button:has-text("Cargar conteo")');
   await a.waitForSelector('text=Cargado a las');
   assert.match(await texto(a), /\$\s850\.000,50 contados/); ok('conteo del mediodía con centavos');
-  await a.fill('#monto-cierre', '100'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
+  await a.fill('#monto-cierre-0', '100'); await a.fill('#monto-cierre-1', '0'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
   await a.waitForSelector('text=no puede ser menor'); ok('cierre menor que el conteo: rechazado');
-  await a.fill('#monto-cierre', '1650000'); await a.click('button:has-text("Cerrar caja")');
+  await a.fill('#monto-cierre-0', '1000000'); await a.fill('#monto-cierre-1', '650000'); await a.click('button:has-text("Cerrar caja")');
   await a.waitForSelector('text=Marcá la casilla'); ok('cierre sin confirmar: rechazado');
-  await a.fill('#monto-cierre', '1.650.000'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
+  await a.fill('#monto-cierre-0', '1.000.000'); await a.fill('#monto-cierre-1', '650.000'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
   await a.waitForSelector('text=Tus turnos cerrados de hoy');
   assert.match(await texto(a), /caja 1: de \d\d:\d\d a \d\d:\d\d, \$\s1\.650\.000/); ok('cierre de caja con el total');
 
@@ -303,16 +303,32 @@ try {
   assert.match((await m.locator('.tile.main').innerText()).replace(/\s+/g, ' '), /Western Union: \$\s200\.000 · Pago Fácil: \$\s110\.000/); ok('el panel de la central separa lo recaudado por tipo de ticket');
 
   // Cierre que no coincide con los tickets
-  await c.fill('#monto-cierre', '320000'); await c.check('#confirmo'); await c.click('button:has-text("Cerrar caja")');
-  await c.waitForSelector('text=no coincide con la suma de tus tickets'); ok('cierre distinto a la suma de tickets: pide revisar');
-  await c.fill('#monto-cierre', '320000'); await c.check('#confirmo'); await c.check('#con_diferencia'); await c.click('button:has-text("Cerrar caja")');
+  // (por tipo: Pago Fácil 110.000 y Western Union 200.000; un error que se compensa en el total igual se detecta)
+  await c.fill('#monto-cierre-0', '120000'); await c.fill('#monto-cierre-1', '190000'); await c.check('#confirmo'); await c.click('button:has-text("Cerrar caja")');
+  await c.waitForSelector('text=Lo contado no coincide con tus tickets');
+  assert.match(await texto(c), /Pago Fácil: contaste \$\s120\.000 y los tickets suman \$\s110\.000.*Western Union: contaste \$\s190\.000 y los tickets suman \$\s200\.000/s);
+  ok('cierre por tipo: detecta la diferencia de cada tipo aunque el total coincida');
+  await c.fill('#monto-cierre-0', '110000'); await c.fill('#monto-cierre-1', '210000'); await c.check('#confirmo'); await c.check('#con_diferencia'); await c.click('button:has-text("Cerrar caja")');
   await c.waitForSelector('text=Tus turnos cerrados de hoy');
   await m.goto(BASE + '/central');
   assert.match(await texto(m), /Cerrado con diferencia/); ok('la central ve el turno cerrado con diferencia');
+  await m.locator('tr:has-text("Cerrado con diferencia") a:has-text("Detalle")').first().click();
+  await m.waitForSelector('text=Cierre de Western Union');
+  assert.match((await texto(m)).replace(/\s+/g, ' '), /Cierre de Pago Fácil contado \$\s110\.000 · tickets \$\s110\.000 Cierre de Western Union contado \$\s210\.000 · tickets \$\s200\.000 · sobran \$\s10\.000/);
+  ok('el detalle del turno muestra el cierre de cada tipo y dónde está la diferencia');
+  // La central corrige lo contado de un tipo: la diferencia desaparece.
+  await m.fill('#cierre_tipo_1', '200000'); await m.fill('#motivo', 'Contó mal Western Union'); await m.click('button:has-text("Guardar corrección")');
+  await m.waitForSelector('.okmsg');
+  assert.match((await texto(m)).replace(/\s+/g, ' '), /cambió Cierre de Western Union de \$\s210\.000 a \$\s200\.000/);
+  assert.doesNotMatch(await m.locator('.sub').innerText(), /con diferencia/);
+  await m.fill('#cierre_tipo_1', '210000'); await m.fill('#motivo', 'Vuelve a como estaba'); await m.click('button:has-text("Guardar corrección")');
+  await m.locator('.sub:has-text("con diferencia")').waitFor();
+  ok('la central corrige lo contado de un tipo y queda en el historial');
+  await m.goto(BASE + '/central');
 
   // Cierre desde la central del turno viejo
   await m.click('text=Revisar y cerrar');
-  await m.fill('#monto_cierre', '500000'); await m.fill('#motivo', 'Se olvidó de cerrar');
+  await m.fill('#cierre_tipo_0', '300000'); await m.fill('#cierre_tipo_1', '200000'); await m.fill('#motivo', 'Se olvidó de cerrar');
   await m.click('button:has-text("Guardar corrección")');
   await m.waitForSelector('.okmsg');
   await m.goto(BASE + '/central');
