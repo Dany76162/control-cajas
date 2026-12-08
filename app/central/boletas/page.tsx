@@ -1,6 +1,6 @@
 import { exigir } from '@/lib/auth';
-import { boletas, boletasPorEmpleado, getConfig } from '@/lib/db';
-import { hoyAR, esFecha, fechaCorta } from '@/lib/fecha';
+import { q, boletas, boletasPorEmpleado, getConfig } from '@/lib/db';
+import { hoyAR, esFecha, fechaCorta, hora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 
 // Cantidad de boletas que hizo cada empleado, por tipo, en el período elegido (mes o quincena).
@@ -13,6 +13,9 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
   const cfg = await getConfig();
   const filas = await boletas(desde, hasta);
   const emp = boletasPorEmpleado(filas, cfg.precios);
+  // Tickets del período, para ver la foto de cada uno debajo del empleado que lo cargó.
+  const tickets = await q(`select g.id, g.monto, g.tipo, g.cantidad, g.foto, g.creado_at, t.fecha, t.id as turno_id, t.usuario_id from cargas g join turnos t on t.id = g.turno_id
+    where g.anulada_at is null and t.fecha between $1 and $2 order by t.fecha desc, g.creado_at desc`, [desde, hasta]);
   const tipos = [...new Set([...cfg.tipos_ticket, ...filas.map((f) => f.tipo)])];
   const hayPrecios = Object.keys(cfg.precios).length > 0;
   const tot = (tipo: string) => emp.reduce((a, e) => a + (e.porTipo[tipo]?.n ?? 0), 0);
@@ -63,6 +66,37 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
           </div>
         )}
       </section>
+      {emp.length > 0 && (
+        <section className="panel" id="fotos-boletas">
+          <h2 className="ph">Tickets y fotos del período</h2>
+          <div className="pad col">
+            {emp.map((e) => {
+              const suyos = tickets.filter((g) => g.usuario_id === e.usuario_id);
+              return (
+                <details key={e.usuario_id} className="item" open={emp.length === 1}>
+                  <summary><b>{e.nombre}</b> · {suyos.length} ticket{suyos.length === 1 ? '' : 's'} · {suyos.filter((g) => g.foto).length} con foto</summary>
+                  <ul className="tickets">
+                    {suyos.map((g) => (
+                      <li key={g.id}>
+                        {g.foto
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <a href={`/fotos/${g.id}`} target="_blank" title="Ver la foto en grande"><img src={`/fotos/${g.id}`} alt="Foto del ticket" loading="lazy" /></a>
+                          : <span className="tenue">Sin foto</span>}
+                        <span className="t">{fechaCorta(g.fecha)} {hora(g.creado_at)}</span>
+                        <span className="m">{formatMonto(g.monto)}</span>
+                        {g.tipo && <span className="pill idle">{g.tipo}</span>}
+                        <span>{g.cantidad} boleta{g.cantidad === 1 ? '' : 's'}</span>
+                        {g.foto && <a href={`/fotos/${g.id}`} target="_blank">Ver foto</a>}
+                        <a href={`/central/turno/${g.turno_id}`}>Ver turno</a>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              );
+            })}
+          </div>
+        </section>
+      )}
       <p className="ayuda">Suma la cantidad de boletas de los tickets que cargó cada empleado, sin los anulados. {hayPrecios
         ? `"A pagar" multiplica cada boleta por el pago cargado en Administración (${Object.entries(cfg.precios).map(([t, p]) => `${t}: ${formatMonto(p)}`).join(', ')}).`
         : 'Si cargás en Administración cuánto se paga por boleta de cada tipo, acá aparece también el total a pagarle a cada empleado.'} Cada empleado ve sus propias cantidades desde su celular.</p>

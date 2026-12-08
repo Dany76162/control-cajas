@@ -415,7 +415,9 @@ try {
   assert.equal(await cb.locator('#boletas-mes tr:has(td:text-is("Western Union")) td').nth(3).innerText(), String(top.wu)); assert.ok(top.n >= 20, 'la cantidad de boletas del ticket se suma'); ok('el cajero ve en su pantalla sus boletas del mes, por tipo y por quincena');
   await m.goto(BASE + '/central/boletas');
   assert.equal(await m.locator('#boletas-central tr.total td').nth(-2).innerText(), String(totalMes));
-  assert.equal(await m.locator('#boletas-central th:has-text("A pagar")').count(), 0); ok('la central ve las boletas de todos los empleados por tipo');
+  assert.equal(await m.locator('#boletas-central th:has-text("A pagar")').count(), 0); assert.ok(await m.locator('#fotos-boletas details.item').count() >= 1);
+  await m.locator('#fotos-boletas details.item summary').first().click();
+  assert.ok(await m.locator('#fotos-boletas .tickets li').count() >= 1); ok('la central ve las boletas de todos los empleados por tipo');
   await m.goto(BASE + '/central/admin');
   await m.fill('#cfg-tipos', 'Pago Fácil, Western Union, Envíos por QR');
   await m.fill('#cfg-precio-1', '100');
