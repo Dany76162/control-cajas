@@ -251,6 +251,16 @@ export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultad
   const topeRaw = txt(f, 'vacaciones_tope'), tope = topeRaw === '' ? null : Number(topeRaw);
   if (tope !== null && (!Number.isInteger(tope) || tope < 0 || tope > 400)) return { error: 'El tope de días que pasan al año siguiente tiene que ser un número entero, o quedar vacío para no poner tope.' };
   await q(`insert into config (clave, valor) values ('vacaciones_desde', $1), ('vacaciones_tope', $2), ('tipos_ticket', $3) on conflict (clave) do update set valor = excluded.valor`, [String(vdesde), tope === null ? '' : String(tope), leerTipos(txt(f, 'tipos_ticket')).join(', ')]);
+  // Pago por boleta de cada tipo: solo se guardan los de tipos que siguen existiendo.
+  const tiposNuevos = leerTipos(txt(f, 'tipos_ticket')), precios: Record<string, number> = {};
+  for (let i = 0; i < 8; i++) {
+    const tipo = txt(f, `precio_tipo_${i}`), crudo = txt(f, `precio_${i}`);
+    if (!tipo || crudo === '' || !tiposNuevos.includes(tipo)) continue;
+    const p = parseMonto(crudo);
+    if (p === null) return { error: `El pago por boleta de ${tipo} no es un monto válido.` };
+    if (p > 0) precios[tipo] = p;
+  }
+  await q(`insert into config (clave, valor) values ('precios_ticket', $1) on conflict (clave) do update set valor = excluded.valor`, [JSON.stringify(precios)]);
   await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2), ('presente_restringido', $3) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0', f.get('presente_restringido') === 'on' ? '1' : '0']);
   listo();
   return { ok: 'Configuración guardada.' };

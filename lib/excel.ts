@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { q, TICKETS_SQL } from './db';
+import { q, TICKETS_SQL, boletas, boletasPorEmpleado, getConfig } from './db';
 import { hora, hoyAR, fechaCorta } from './fecha';
 import { estadoTurno, recaudado, diferencia, type Turno } from './estado';
 import { trabaja } from './dias';
@@ -58,6 +58,18 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   }
   for (const x of gt.values()) pt.addRow(x);
   for (const c of ['monto', 'contado', 'dif']) pt.getColumn(c).numFmt = '#,##0.00';
+  // Cantidad de boletas de cada empleado por tipo, con lo que corresponde pagarle si se cargó el pago por boleta.
+  const be = wb.addWorksheet('Boletas por empleado');
+  be.columns = [{ header: 'Empleado', key: 'nombre', width: 26 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Tipo', key: 'tipo', width: 20 }, { header: 'Boletas', key: 'n', width: 10 }, { header: 'Monto', key: 'monto', width: 16 }, { header: 'Pago por boleta', key: 'precio', width: 16 }, { header: 'A pagar', key: 'pago', width: 15 }];
+  const { precios } = await getConfig();
+  const tot = { n: 0, monto: 0, pago: 0 };
+  for (const e of boletasPorEmpleado(await boletas(desde, hasta), precios)) {
+    for (const [tipo, x] of Object.entries(e.porTipo)) be.addRow({ nombre: e.nombre, sucursal: e.sucursal ?? '', tipo, n: x.n, monto: x.suma, precio: precios[tipo] ?? null, pago: precios[tipo] ? x.n * precios[tipo] : null });
+    be.addRow({ nombre: e.nombre, sucursal: e.sucursal ?? '', tipo: 'Total', n: e.n, monto: e.suma, pago: e.pago || null }).font = { bold: true };
+    tot.n += e.n; tot.monto += e.suma; tot.pago += e.pago;
+  }
+  be.addRow({ nombre: 'Todos los empleados', tipo: 'Total', n: tot.n, monto: tot.monto, pago: tot.pago || null }).font = { bold: true };
+  for (const c of ['monto', 'precio', 'pago']) be.getColumn(c).numFmt = '#,##0.00';
   const pr = wb.addWorksheet('Presentismo');
   pr.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Empleado', key: 'cajero', width: 24 }, { header: 'Entrada', key: 'entrada', width: 10 }, { header: 'Salida', key: 'salida', width: 10 }, { header: 'Estado', key: 'estado', width: 30 }];
   const asist = new Map<string, any>();
@@ -106,7 +118,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
     for (const c of (await calcularSaldos(a)).saldos)
       sv.addRow({ anio: a, sucursal: c.sucursal ?? '', nombre: c.nombre, ingreso: c.fecha_ingreso ? fechaCorta(c.fecha_ingreso) : '', arrastre: c.arrastre, corresponden: c.corresponden, usados: c.usados, saldo: c.saldo,
         obs: [c.saldo === null ? 'Falta cargar ingreso o días' : c.aMano ? 'Días fijados a mano' : '', c.vencidos > 0 ? `Vencieron ${c.vencidos} días por el tope` : '', c.topePropio ? c.topePropio.charAt(0).toUpperCase() + c.topePropio.slice(1) : ''].filter(Boolean).join('. ') });
-  for (const h of [ws, tk, pt, pr, sv, res]) {
+  for (const h of [ws, tk, pt, be, pr, sv, res]) {
     h.getRow(1).font = { bold: true };
     h.views = [{ state: 'frozen', ySplit: 1 }];
   }

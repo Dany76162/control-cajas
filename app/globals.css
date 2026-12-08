@@ -108,8 +108,8 @@ th:first-child,td:first-child{padding-left:38px}
 .lectura{margin:0;font-size:19px;color:var(--muted)}
 .lectura b{font:700 22px var(--display);color:var(--ink);font-variant-numeric:tabular-nums}
 .lectura.mal{color:var(--crit)}
-.total-turno{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between;padding:14px 16px;background:var(--accent-soft);border-radius:8px}
-.total-turno b{font:700 26px var(--display);font-variant-numeric:tabular-nums}
+.total-turno,.total-hoy{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between;padding:14px 16px;background:var(--accent-soft);border-radius:8px}
+.total-turno b,.total-hoy b{font:700 26px var(--display);font-variant-numeric:tabular-nums}
 .tipos{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:10px}
 .tipos legend{padding:0;margin-bottom:6px;font-weight:600}
 .tipos label{flex:1 1 130px;width:auto;display:flex;flex-direction:row;align-items:center;color:var(--ink);font-size:17px;gap:10px;padding:14px 16px;border:2px solid var(--line);border-radius:8px;font-weight:600;cursor:pointer;background:var(--bg)}
@@ -148,3 +148,9 @@ table.asist.feriados tr:first-child th{border-top:1px solid var(--line)}
 .ph.fila-titulo{align-items:center}
 table.asist.saldos tr:first-child th{border-top:0}
 b.err{color:var(--crit)}
+.tabla-scroll{overflow-x:auto}
+table.asist.boletas{min-width:0}
+table.asist.boletas th,table.asist.boletas td{padding:8px 10px}
+table.asist.boletas tr.total td{border-top:2px solid var(--line);background:var(--accent-soft)}
+#boletas-mes th,#boletas-mes td{padding:8px 6px;white-space:normal}
+#boletas-mes th:first-child,#boletas-mes td:first-child{padding-left:8px}

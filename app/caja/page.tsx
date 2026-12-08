@@ -1,5 +1,6 @@
 import { exigir } from '@/lib/auth';
-import { q, getConfig, TICKETS_SQL, ticketsPorTipo, cierrePorTipo } from '@/lib/db';
+import { q, getConfig, TICKETS_SQL, ticketsPorTipo, cierrePorTipo, boletas, type BoletasFila } from '@/lib/db';
+import { esMes, nombreMes } from '@/lib/informe';
 import { hora, hoyAR, fechaCorta, fechaLarga, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { recaudado, type Turno } from '@/lib/estado';
@@ -8,9 +9,17 @@ import { FormTicket } from '@/componentes/FormTicket';
 import { equipoActual } from '@/lib/equipo';
 import { marcarPresente, abrirCaja, cargarConteo, cerrarCaja, registrarSalida, cargarTicket, anularTicket } from '../acciones';
 
-export default async function Caja() {
+export default async function Caja({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   const u = await exigir('cajero');
   const hoy = hoyAR();
+  const sp = await searchParams;
+  const mes = esMes(sp.mes) && sp.mes <= hoy.slice(0, 7) ? sp.mes : hoy.slice(0, 7);
+  const [anio, nm] = mes.split('-').map(Number);
+  const finMes = `${mes}-${String(new Date(Date.UTC(anio, nm, 0)).getUTCDate()).padStart(2, '0')}`;
+  const [bHoy, bQ1, bQ2] = await Promise.all([boletas(hoy, hoy, u.id), boletas(`${mes}-01`, `${mes}-15`, u.id), boletas(`${mes}-16`, finMes, u.id)]);
+  const tiposMes = [...new Set([...bQ1, ...bQ2, ...bHoy].map((x) => x.tipo))];
+  const de = (l: BoletasFila[], tipo?: string) => l.filter((x) => !tipo || x.tipo === tipo).reduce((a, x) => ({ n: a.n + x.n, suma: a.suma + x.suma }), { n: 0, suma: 0 });
+  const bMes = [...bQ1, ...bQ2];
   const cfg = await getConfig();
   const [t] = await q<Turno & { sucursal: string; direccion: string; localidad: string }>(
     `select t.*, ${TICKETS_SQL}, c.numero, s.nombre as sucursal, s.direccion, s.localidad from turnos t
@@ -167,6 +176,32 @@ export default async function Caja() {
       </div>
       {t && t.fecha < hoy && <div className="aviso crit" role="alert">Este turno quedó abierto desde el {fechaCorta(t.fecha)}. Cerralo para poder empezar el de hoy.</div>}
       {cuerpo}
+      <section className="panel" id="mis-boletas">
+        <h2 className="ph">Tus boletas</h2>
+        <div className="pad col">
+          <div className="total-hoy" id="total-hoy"><span>Hoy: {de(bHoy).n} boleta{de(bHoy).n === 1 ? '' : 's'}</span><b>{formatMonto(de(bHoy).suma)}</b></div>
+          {bHoy.length > 0 && tiposMes.length > 1 && <p className="por-tipo hoy">{bHoy.map((x) => <span key={x.tipo}>{x.tipo}: <b>{x.n}</b> ({formatMonto(x.suma)})</span>)}</p>}
+          <form method="get" className="en-linea">
+            <label htmlFor="mes">Mes<input id="mes" type="month" name="mes" defaultValue={mes} max={hoy.slice(0, 7)} /></label>
+            <button className="btn sec">Ver</button>
+          </form>
+          {bMes.length === 0 ? <p className="vacio">No cargaste boletas en {nombreMes(mes)}.</p> : (
+            <div className="tabla-scroll">
+              <h3>{nombreMes(mes).replace(/^./, (x) => x.toUpperCase())}</h3>
+              <table className="asist boletas" id="boletas-mes">
+                <thead><tr><th>Tipo</th><th className="num">1 al 15</th><th className="num">16 al fin</th><th className="num">Mes</th></tr></thead>
+                <tbody>
+                  {tiposMes.filter((t) => de(bMes, t).n > 0).map((t) => (
+                    <tr key={t}><td>{t}<br /><span className="tenue">{formatMonto(de(bMes, t).suma)}</span></td><td className="num">{de(bQ1, t).n}</td><td className="num">{de(bQ2, t).n}</td><td className="num"><b>{de(bMes, t).n}</b></td></tr>
+                  ))}
+                  <tr className="total"><td><b>Total</b><br /><b>{formatMonto(de(bMes).suma)}</b></td><td className="num"><b>{de(bQ1).n}</b></td><td className="num"><b>{de(bQ2).n}</b></td><td className="num"><b>{de(bMes).n}</b></td></tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="ayuda">Cantidad de boletas que cargaste, sin contar las anuladas. Es lo mismo que ve la central.</p>
+        </div>
+      </section>
       {cerrados.length > 0 && (
         <section className="panel">
           <h2 className="ph">Tus turnos cerrados de hoy</h2>

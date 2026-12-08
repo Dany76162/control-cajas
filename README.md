@@ -114,3 +114,7 @@ npm run prueba:flujo   # punta a punta; necesita la app corriendo (BASE) con una
 ## Cierre separado por tipo de ticket
 
 Cuando hay más de un tipo de ticket (por ejemplo Pago Fácil y Western Union), el cajero cuenta y carga al cierre lo de cada tipo por separado. El sistema compara cada monto con los tickets de ese tipo, así se detecta un error aunque el total general coincida. La central ve en el detalle del turno en qué tipo está la diferencia y puede corregir cada monto. El Excel y el informe del contador también lo muestran. Los turnos cerrados antes de esta versión conservan su total único.
+
+## Boletas por empleado
+
+Cada cajero ve en su pantalla (sección "Tus boletas") el total de hoy y cuántas boletas cargó en el mes, por tipo y por quincena. La central tiene la pantalla **Boletas**, con la cantidad de cada empleado por tipo en el período que elija (hay atajos por quincena y por mes). Si en Administración se carga el pago por boleta de cada tipo, la pantalla y la hoja "Boletas por empleado" del Excel calculan cuánto pagarle a cada uno. Para sumar un tipo nuevo (por ejemplo "Envíos por QR"), agregarlo en Administración → Tipos de ticket.
