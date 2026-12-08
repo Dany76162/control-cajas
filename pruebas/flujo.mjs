@@ -63,11 +63,11 @@ try {
   await a.fill('#monto-conteo', '850.000,50'); await a.click('button:has-text("Cargar conteo")');
   await a.waitForSelector('text=Cargado a las');
   assert.match(await texto(a), /\$\s850\.000,50 contados/); ok('conteo del mediodía con centavos');
-  await a.fill('#monto-cierre-0', '100'); await a.fill('#monto-cierre-1', '0'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
+  await a.fill('#monto-cierre-0', '100'); await a.fill('#monto-cierre-1', '0'); await a.fill('#boletas-cierre-0', '20'); await a.fill('#boletas-cierre-1', '3'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
   await a.waitForSelector('text=no puede ser menor'); ok('cierre menor que el conteo: rechazado');
-  await a.fill('#monto-cierre-0', '1000000'); await a.fill('#monto-cierre-1', '650000'); await a.click('button:has-text("Cerrar caja")');
+  await a.fill('#monto-cierre-0', '1000000'); await a.fill('#monto-cierre-1', '650000'); await a.fill('#boletas-cierre-0', '20'); await a.fill('#boletas-cierre-1', '3'); await a.click('button:has-text("Cerrar caja")');
   await a.waitForSelector('text=Marcá la casilla'); ok('cierre sin confirmar: rechazado');
-  await a.fill('#monto-cierre-0', '1.000.000'); await a.fill('#monto-cierre-1', '650.000'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
+  await a.fill('#monto-cierre-0', '1.000.000'); await a.fill('#monto-cierre-1', '650.000'); await a.fill('#boletas-cierre-0', '20'); await a.fill('#boletas-cierre-1', '3'); await a.check('#confirmo'); await a.click('button:has-text("Cerrar caja")');
   await a.waitForSelector('text=Tus turnos cerrados de hoy');
   assert.match(await texto(a), /caja 1: de \d\d:\d\d a \d\d:\d\d, \$\s1\.650\.000/); ok('cierre de caja con el total');
 
@@ -78,7 +78,7 @@ try {
   await c.waitForSelector('#monto-conteo'); ok('cambio de turno: otro cajero abre la misma caja después del cierre');
   // Tickets uno por uno, con foto, y anulación
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-  await c.fill('#ticket-monto', '100.000'); await c.fill('#ticket-cantidad', '20');
+  await c.fill('#ticket-monto', '100.000');
   await c.waitForSelector('text=Vas a cargar');
   assert.ok(await c.locator('button:has-text("Cargar ticket")').isDisabled(), 'sin elegir el tipo no se puede cargar');
   await c.check('#ticket-tipo-0');
@@ -87,9 +87,9 @@ try {
   await c.waitForSelector('text=Ticket de Pago Fácil de');
   await c.waitForSelector('text=Llevás 1 ticket por');
   await c.waitForSelector('a:has-text("Ver foto")'); ok('ticket con foto cargado desde el formulario');
-  await c.fill('#ticket-monto', '2.000.000'); await c.fill('#ticket-cantidad', '1'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '2.000.000'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 2 tickets por');
-  await c.fill('#ticket-monto', '200000'); await c.fill('#ticket-cantidad', '1'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '200000'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 3 tickets por');
   assert.match((await c.locator('.total-turno').innerText()).replace(/\s+/g, ' '), /3 tickets cargados \$\s2\.300\.000/); ok('los tickets se van sumando');
   assert.match((await c.locator('.por-tipo:not(.hoy)').innerText()).replace(/\s+/g, ' '), /Western Union: \$\s2\.200\.000 \(2\).*Pago Fácil: \$\s100\.000 \(1\)/); ok('el cajero ve el total separado por Pago Fácil y Western Union');
@@ -298,18 +298,18 @@ try {
 
   // En vivo: un ticket nuevo aparece solo en el panel
   await m.goto(BASE + '/central');
-  await c.fill('#ticket-monto', '10000'); await c.fill('#ticket-cantidad', '1'); await c.check('#ticket-tipo-0'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '10000'); await c.check('#ticket-tipo-0'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 3 tickets por');
   await m.waitForSelector('text=1.960.000', { timeout: 30000 }); ok('el panel de la central se actualiza solo con el ticket nuevo');
   assert.match((await m.locator('.tile.main').innerText()).replace(/\s+/g, ' '), /Western Union: \$\s200\.000 · Pago Fácil: \$\s110\.000/); ok('el panel de la central separa lo recaudado por tipo de ticket');
 
   // Cierre que no coincide con los tickets
   // (por tipo: Pago Fácil 110.000 y Western Union 200.000; un error que se compensa en el total igual se detecta)
-  await c.fill('#monto-cierre-0', '120000'); await c.fill('#monto-cierre-1', '190000'); await c.check('#confirmo'); await c.click('button:has-text("Cerrar caja")');
+  await c.fill('#monto-cierre-0', '120000'); await c.fill('#monto-cierre-1', '190000'); await c.fill('#boletas-cierre-0', '20'); await c.fill('#boletas-cierre-1', '3'); await c.check('#confirmo'); await c.click('button:has-text("Cerrar caja")');
   await c.waitForSelector('text=Lo contado no coincide con tus tickets');
   assert.match(await texto(c), /Pago Fácil: contaste \$\s120\.000 y los tickets suman \$\s110\.000.*Western Union: contaste \$\s190\.000 y los tickets suman \$\s200\.000/s);
   ok('cierre por tipo: detecta la diferencia de cada tipo aunque el total coincida');
-  await c.fill('#monto-cierre-0', '110000'); await c.fill('#monto-cierre-1', '210000'); await c.check('#confirmo'); await c.check('#con_diferencia'); await c.click('button:has-text("Cerrar caja")');
+  await c.fill('#monto-cierre-0', '110000'); await c.fill('#monto-cierre-1', '210000'); await c.fill('#boletas-cierre-0', '20'); await c.fill('#boletas-cierre-1', '3'); await c.check('#confirmo'); await c.check('#con_diferencia'); await c.click('button:has-text("Cerrar caja")');
   await c.waitForSelector('text=Tus turnos cerrados de hoy');
   await m.goto(BASE + '/central');
   assert.match(await texto(m), /Cerrado con diferencia/); ok('la central ve el turno cerrado con diferencia');
@@ -325,6 +325,10 @@ try {
   await m.fill('#cierre_tipo_1', '210000'); await m.fill('#motivo', 'Vuelve a como estaba'); await m.click('button:has-text("Guardar corrección")');
   await m.locator('.sub:has-text("con diferencia")').waitFor();
   ok('la central corrige lo contado de un tipo y queda en el historial');
+  assert.match(await m.locator('#boletas-declaradas').innerText(), /Pago Fácil: 20 · Western Union: 3/);
+  await m.fill('#boletas_tipo_1', '5'); await m.fill('#motivo', 'Eran cinco de Western'); await m.click('button:has-text("Guardar corrección")');
+  await m.locator('#boletas-declaradas:has-text("Western Union: 5")').waitFor();
+  assert.match((await texto(m)).replace(/\s+/g, ' '), /cambió Boletas de Western Union de 3 a 5/); ok('el cajero declara las boletas por tipo al cerrar y la central puede corregirlas');
   await m.goto(BASE + '/central');
 
   // Cierre desde la central del turno viejo
@@ -406,14 +410,14 @@ try {
   await e.waitForSelector('text=equipo habilitado de la sucursal'); ok('al quitar el equipo, deja de poder marcar presente');
 
   // Boletas por empleado: el cajero ve lo suyo y la central ve a todos, con lo que hay que pagar.
-  const { rows: [top] } = await db.query(`select u.usuario, u.id, sum(g.cantidad)::int as n, coalesce(sum(g.cantidad) filter (where g.tipo = 'Western Union'), 0)::int as wu from cargas g join turnos t on t.id = g.turno_id join usuarios u on u.id = t.usuario_id
-    where g.anulada_at is null and to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM') group by 1, 2 order by 3 desc limit 1`);
-  const { rows: [{ n: totalMes }] } = await db.query(`select sum(g.cantidad)::int as n from cargas g join turnos t on t.id = g.turno_id
-    where g.anulada_at is null and to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM')`);
+  const { rows: [top] } = await db.query(`select u.usuario, u.id, sum(g.cantidad)::int as n, coalesce(sum(g.cantidad) filter (where g.tipo = 'Western Union'), 0)::int as wu from boletas_turno g join turnos t on t.id = g.turno_id join usuarios u on u.id = t.usuario_id
+    where to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM') group by 1, 2 order by 3 desc limit 1`);
+  const { rows: [{ n: totalMes }] } = await db.query(`select sum(g.cantidad)::int as n from boletas_turno g join turnos t on t.id = g.turno_id
+    where to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM')`);
   const cb = await entrar(top.usuario, 'cajero1234');
   await cb.waitForSelector('#total-hoy');
   assert.equal(await cb.locator('#boletas-mes tr.total td').nth(3).innerText(), String(top.n));
-  assert.equal(await cb.locator('#boletas-mes tr:has(td:text-is("Western Union")) td').nth(3).innerText(), String(top.wu)); assert.ok(top.n >= 20, 'la cantidad de boletas del ticket se suma'); ok('el cajero ve en su pantalla sus boletas del mes, por tipo y por quincena');
+  assert.equal(await cb.locator('#boletas-mes tr:has(td:text-is("Western Union")) td').nth(3).innerText(), String(top.wu)); assert.ok(top.n >= 23, 'se suman las boletas declaradas al cierre'); ok('el cajero ve en su pantalla sus boletas del mes, por tipo y por quincena');
   await m.goto(BASE + '/central/boletas');
   assert.equal(await m.locator('#boletas-central tr.total td').nth(-2).innerText(), String(totalMes));
   assert.equal(await m.locator('#boletas-central th:has-text("A pagar")').count(), 0); assert.ok(await m.locator('#fotos-boletas details.item').count() >= 1);
@@ -425,8 +429,8 @@ try {
   await m.click('button:has-text("Guardar configuración")'); await m.waitForSelector('text=Configuración guardada');
   await m.goto(BASE + '/central/boletas');
   await m.waitForSelector('#boletas-central th:has-text("Envíos por QR")');
-  const { rows: [{ n: wuMes }] } = await db.query(`select coalesce(sum(g.cantidad), 0)::int as n from cargas g join turnos t on t.id = g.turno_id
-    where g.anulada_at is null and g.tipo = 'Western Union' and to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM')`);
+  const { rows: [{ n: wuMes }] } = await db.query(`select coalesce(sum(g.cantidad), 0)::int as n from boletas_turno g join turnos t on t.id = g.turno_id
+    where g.tipo = 'Western Union' and to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM')`);
   assert.match((await m.locator('#boletas-central tr.total td').last().innerText()).replace(/\D/g, ''), new RegExp('^' + wuMes * 100)); ok('con el pago por boleta cargado, la central ve cuánto pagarle a cada uno, y se agrega Envíos por QR');
   await m.goto(BASE + '/central/admin');
   await m.fill('#cfg-tipos', 'Pago Fácil, Western Union'); await m.fill('#cfg-precio-1', '');

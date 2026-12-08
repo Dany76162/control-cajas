@@ -159,3 +159,10 @@ alter table cargas add column if not exists cantidad int not null default 1 chec
 update config set valor = 'Pago Fácil, Western Union, Envíos por QR' where clave = 'tipos_ticket' and valor = 'Pago Fácil, Western Union'
   and not exists (select 1 from config where clave = 'tipos_qr_agregado');
 insert into config (clave, valor) values ('tipos_qr_agregado', '1') on conflict do nothing;
+-- Cantidad de boletas de cada tipo que el cajero declara una sola vez, al cerrar la caja.
+create table if not exists boletas_turno (
+  turno_id int not null references turnos(id),
+  tipo text not null,
+  cantidad int not null check (cantidad >= 0),
+  primary key (turno_id, tipo)
+);

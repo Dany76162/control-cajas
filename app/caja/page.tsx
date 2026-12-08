@@ -112,7 +112,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
             <>
               <div className="total-turno"><span>{t.tickets_n} ticket{t.tickets_n === 1 ? '' : 's'} cargado{t.tickets_n === 1 ? '' : 's'}</span><b>{formatMonto(t.tickets_suma)}</b></div>
               {porTipo.length > 0 && cfg.tipos_ticket.length > 1 && <p className="por-tipo">{porTipo.map((x) => <span key={x.tipo}>{x.tipo}: <b>{formatMonto(x.suma)}</b> ({x.n})</span>)}</p>}
-              <FormTicket accion={cargarTicket} fotoObligatoria={cfg.foto_obligatoria} tipos={cfg.tipos_ticket} pedirCantidad={cfg.pedir_cantidad} />
+              <FormTicket accion={cargarTicket} fotoObligatoria={cfg.foto_obligatoria} tipos={cfg.tipos_ticket} />
             </>)}
           {paso(4, 'Conteo del mediodía', !!t.conteo_at, false,
             t.conteo_at
@@ -128,12 +128,15 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
                     {cierre.map((x, i) => (
                       <label key={x.tipo} htmlFor={`monto-cierre-${i}`}>Contado de {x.tipo} ($){hay && <span className="tenue"> · tus tickets suman {formatMonto(x.suma)}</span>}
                         <input id={`monto-cierre-${i}`} name={`monto_tipo_${i}`} inputMode="decimal" autoComplete="off" placeholder="Ej.: 850000" required />
+                        {cfg.pedir_cantidad && <><span>Cantidad de boletas de {x.tipo} en el día</span>
+                          <input id={`boletas-cierre-${i}`} name={`boletas_tipo_${i}`} inputMode="numeric" autoComplete="off" placeholder="Ej.: 120" required /></>}
                       </label>
                     ))}
                   </>
                 : <>
                     <label htmlFor="monto-cierre">Total recaudado contado en caja, sin el cambio inicial ($)<input id="monto-cierre" name="monto" inputMode="decimal" autoComplete="off" placeholder="Ej.: 1650000" required /></label>
                     {hay && <p className="ayuda">Tiene que coincidir con la suma de tus tickets: {formatMonto(t.tickets_suma)}.</p>}
+                    {cfg.pedir_cantidad && <label htmlFor="boletas-cierre-0">Cantidad de boletas{cierre.length === 1 ? ` de ${cierre[0].tipo}` : ''} que hiciste en el día<input id="boletas-cierre-0" name="boletas_tipo_0" inputMode="numeric" autoComplete="off" placeholder="Ej.: 120" required /></label>}
                   </>}
               <label htmlFor="confirmo" className="check"><input id="confirmo" name="confirmo" type="checkbox" /> Confirmo el cierre. Después solo la central puede corregirlo.</label>
               {hay && <label htmlFor="con_diferencia" className="check"><input id="con_diferencia" name="con_diferencia" type="checkbox" /> Cierro con diferencia (el contado no coincide con los tickets)</label>}
@@ -149,7 +152,6 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
                   <span className="t">{hora(g.creado_at)}</span>
                   <span className="m">{formatMonto(g.monto)}</span>
                   {g.tipo && <span className="pill idle">{g.tipo}</span>}
-                  {cfg.pedir_cantidad && <span>{g.cantidad} boleta{g.cantidad === 1 ? '' : 's'}</span>}
                   {g.foto ? <a href={`/fotos/${g.id}`} target="_blank">Ver foto</a> : <span className="tenue">Sin foto</span>}
                   {g.anulada_at
                     ? <span className="pill idle fin">Anulado: {g.anulada_motivo}</span>
@@ -200,7 +202,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
               </table>
             </div>
           )}
-          <p className="ayuda">Cantidad de boletas que cargaste en tus tickets, sin contar los anulados. Es lo mismo que ve la central.</p>
+          <p className="ayuda">{cfg.pedir_cantidad ? 'La cantidad de boletas es la que anotás al cerrar la caja; las de hoy aparecen cuando cerrás.' : 'Cada ticket cargado cuenta como una boleta.'} Es lo mismo que ve la central.</p>
         </div>
       </section>
       {cerrados.length > 0 && (

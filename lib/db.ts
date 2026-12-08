@@ -67,9 +67,21 @@ export function leerPrecios(texto: string | undefined): Record<string, number> {
 export type BoletasFila = { usuario_id: number; nombre: string; sucursal: string | null; tipo: string; n: number; suma: number };
 // Boletas (tickets no anulados) por empleado y tipo en un rango de fechas. Con usuarioId, solo las de ese empleado.
 export async function boletas(desde: string, hasta: string, usuarioId?: number): Promise<BoletasFila[]> {
-  return q<BoletasFila>(`select u.id as usuario_id, u.nombre, s.nombre as sucursal, coalesce(g.tipo, 'Sin tipo') as tipo, sum(g.cantidad)::int as n, sum(g.monto) as suma
-    from cargas g join turnos t on t.id = g.turno_id join usuarios u on u.id = t.usuario_id left join sucursales s on s.id = u.sucursal_id
-    where g.anulada_at is null and t.fecha between $1 and $2 and ($3::int is null or u.id = $3) group by u.id, u.nombre, s.nombre, 4 order by u.nombre, 4`, [desde, hasta, usuarioId ?? null]);
+  // La cantidad sale de lo declarado al cierre de cada turno; si no se pide la cantidad, se cuenta un ticket como una boleta.
+  const declarada = (await q(`select valor from config where clave = 'pedir_cantidad'`))[0]?.valor !== '0';
+  return q<BoletasFila>(`with tk as (
+      select t.id as turno, t.usuario_id, coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma
+      from cargas g join turnos t on t.id = g.turno_id where g.anulada_at is null and t.fecha between $1 and $2 group by 1, 2, 3),
+    bt as (select t.id as turno, t.usuario_id, b.tipo, b.cantidad from boletas_turno b join turnos t on t.id = b.turno_id where t.fecha between $1 and $2),
+    z as (select coalesce(tk.usuario_id, bt.usuario_id) as usuario_id, tipo, case when $4 then coalesce(bt.cantidad, 0) else coalesce(tk.n, 0) end as n, coalesce(tk.suma, 0) as suma
+      from tk full join bt using (turno, tipo))
+    select u.id as usuario_id, u.nombre, s.nombre as sucursal, z.tipo, sum(z.n)::int as n, sum(z.suma) as suma
+    from z join usuarios u on u.id = z.usuario_id left join sucursales s on s.id = u.sucursal_id
+    where ($3::int is null or u.id = $3) group by u.id, u.nombre, s.nombre, z.tipo having sum(z.n) > 0 or sum(z.suma) > 0 order by u.nombre, z.tipo`, [desde, hasta, usuarioId ?? null, declarada]);
+}
+// Boletas declaradas al cierre de un turno, por tipo.
+export async function boletasTurno(turnoId: number): Promise<Record<string, number>> {
+  return Object.fromEntries((await q(`select tipo, cantidad from boletas_turno where turno_id = $1`, [turnoId])).map((x) => [x.tipo, x.cantidad]));
 }
 export type BoletasEmpleado = { usuario_id: number; nombre: string; sucursal: string | null; porTipo: Record<string, { n: number; suma: number }>; n: number; suma: number; pago: number };
 // Agrupa por empleado, con el total de boletas, el monto y lo que corresponde pagarle según el precio de cada tipo.

@@ -14,7 +14,7 @@ import { revalidatePath } from 'next/cache';
 import { randomBytes } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { pool, q, HOY_SQL, getConfig, leerTipos, cierrePorTipo } from '@/lib/db';
+import { pool, q, HOY_SQL, getConfig, leerTipos, cierrePorTipo, boletasTurno } from '@/lib/db';
 import { FOTOS_DIR } from '@/lib/fotos';
 import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
 import { parseMonto, formatMonto } from '@/lib/monto';
@@ -148,7 +148,8 @@ export async function cerrarCaja(_: Resultado, f: FormData): Promise<Resultado> 
     from turnos t where t.usuario_id = $1 and t.cierre_at is null and t.caja_id is not null`, [u.id]);
   if (!t) return { error: 'No tenés una caja abierta.' };
   // Con más de un tipo de ticket, se cuenta y se cierra cada tipo por separado; el total es la suma.
-  const tipos = await cierrePorTipo(t.id, (await getConfig()).tipos_ticket);
+  const cfg = await getConfig();
+  const tipos = await cierrePorTipo(t.id, cfg.tipos_ticket);
   const porTipo = tipos.length > 1;
   const contados: { tipo: string; monto: number; suma: number }[] = [];
   let monto: number | null;
@@ -163,6 +164,14 @@ export async function cerrarCaja(_: Resultado, f: FormData): Promise<Resultado> 
     monto = parseMonto(txt(f, 'monto'));
     if (monto === null) return { error: MONTO_INVALIDO };
   }
+  // Cantidad de boletas de cada tipo: se declara una sola vez, acá.
+  const cantidades: { tipo: string; cantidad: number }[] = [];
+  if (cfg.pedir_cantidad)
+    for (const [i, x] of (tipos.length ? tipos : [{ tipo: 'Sin tipo' }]).entries()) {
+      const crudo = txt(f, `boletas_tipo_${i}`), c = Number(crudo);
+      if (!/^\d{1,6}$/.test(crudo)) return { error: `Escribí cuántas boletas hiciste${x.tipo === 'Sin tipo' ? '' : ` de ${x.tipo}`} (0 si no hubo). Solo el número.` };
+      cantidades.push({ tipo: x.tipo, cantidad: c });
+    }
   if (f.get('confirmo') !== 'on') return { error: 'Marcá la casilla para confirmar el cierre.' };
   if (t.n > 0 && f.get('con_diferencia') !== 'on') {
     const mal = contados.filter((x) => x.monto !== x.suma);
@@ -177,6 +186,7 @@ export async function cerrarCaja(_: Resultado, f: FormData): Promise<Resultado> 
   try {
     await cli.query('begin');
     const r = await cli.query(`update turnos set cierre_at = now(), monto_cierre = $2 where id = $1 and cierre_at is null`, [t.id, monto]);
+    if (r.rowCount) for (const x of cantidades) await cli.query(`insert into boletas_turno (turno_id, tipo, cantidad) values ($1, $2, $3) on conflict (turno_id, tipo) do update set cantidad = excluded.cantidad`, [t.id, x.tipo, x.cantidad]);
     if (r.rowCount) for (const x of contados) await cli.query(`insert into cierres_tipo (turno_id, tipo, monto) values ($1, $2, $3) on conflict (turno_id, tipo) do update set monto = excluded.monto`, [t.id, x.tipo, x.monto]);
     await cli.query('commit');
   } catch (e) {
@@ -210,11 +220,6 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
   if (cfg.tipos_ticket.length === 1) tipo = cfg.tipos_ticket[0];
   else if (cfg.tipos_ticket.length > 1 && (!tipo || !cfg.tipos_ticket.includes(tipo))) return { error: `Elegí de qué es el ticket: ${cfg.tipos_ticket.join(' o ')}.` };
   else if (cfg.tipos_ticket.length === 0) tipo = null;
-  let cantidad = 1;
-  if (cfg.pedir_cantidad) {
-    cantidad = Number(txt(f, 'cantidad'));
-    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 100000) return { error: 'Escribí cuántas boletas incluye el ticket (un número entero, 1 o más).' };
-  }
   const foto = f.get('foto');
   let archivo: string | null = null;
   if (foto instanceof File && foto.size > 0) {
@@ -224,10 +229,10 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
     await mkdir(/*turbopackIgnore: true*/ FOTOS_DIR, { recursive: true });
     await writeFile(join(/*turbopackIgnore: true*/ FOTOS_DIR, archivo), buf);
   } else if (cfg.foto_obligatoria) return { error: 'Sacale una foto al ticket para poder cargarlo.' };
-  await q(`insert into cargas (turno_id, monto, foto, tipo, cantidad) values ($1, $2, $3, $4, $5)`, [t.id, monto, archivo, tipo, cantidad]);
+  await q(`insert into cargas (turno_id, monto, foto, tipo) values ($1, $2, $3, $4)`, [t.id, monto, archivo, tipo]);
   const [s] = await q(`select count(*)::int as n, sum(monto) as suma from cargas where turno_id = $1 and anulada_at is null`, [t.id]);
   listo();
-  return { ok: `Ticket${tipo ? ` de ${tipo}` : ''} de ${formatMonto(monto)}${cfg.pedir_cantidad ? ` (${cantidad} boleta${cantidad > 1 ? 's' : ''})` : ''} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
+  return { ok: `Ticket${tipo ? ` de ${tipo}` : ''} de ${formatMonto(monto)} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
 }
 
 export async function anularTicket(_: Resultado, f: FormData): Promise<Resultado> {
@@ -321,6 +326,15 @@ export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultad
     if (m === null) return { error: MONTO_INVALIDO };
     if (m !== x.contado) cambiosTipo.push({ tipo: x.tipo, anterior: x.contado, nuevo: m });
   }
+  // Cantidad de boletas declarada por tipo.
+  const declaradas = await boletasTurno(id);
+  const cambiosBoletas: { tipo: string; anterior: number | null; nuevo: number }[] = [];
+  for (const [i, x] of (tiposTurno.length ? tiposTurno : [{ tipo: 'Sin tipo' }]).entries()) {
+    const raw = txt(f, `boletas_tipo_${i}`);
+    if (raw === '') continue;
+    if (!/^\d{1,6}$/.test(raw)) return { error: 'La cantidad de boletas tiene que ser un número entero.' };
+    if (Number(raw) !== (declaradas[x.tipo] ?? null)) cambiosBoletas.push({ tipo: x.tipo, anterior: declaradas[x.tipo] ?? null, nuevo: Number(raw) });
+  }
   if (cambiosTipo.length) {
     const faltan = tiposTurno.filter((x) => x.contado === null && !cambiosTipo.some((c) => c.tipo === x.tipo));
     if (faltan.length) return { error: `Para cerrar por tipo, cargá lo contado de cada uno (0 si no hubo). Falta: ${faltan.map((x) => x.tipo).join(', ')}.` };
@@ -351,6 +365,11 @@ export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultad
       cambios++;
       await cli.query(`insert into correcciones (turno_id, usuario_id, campo, anterior, nuevo, motivo) values ($1,$2,$3,$4,$5,$6)`, [id, u.id, `cierre:${c.tipo}`, c.anterior, c.nuevo, motivo]);
       await cli.query(`insert into cierres_tipo (turno_id, tipo, monto) values ($1, $2, $3) on conflict (turno_id, tipo) do update set monto = excluded.monto`, [id, c.tipo, c.nuevo]);
+    }
+    for (const c of cambiosBoletas) {
+      cambios++;
+      await cli.query(`insert into correcciones (turno_id, usuario_id, campo, anterior, nuevo, motivo) values ($1,$2,$3,$4,$5,$6)`, [id, u.id, `boletas:${c.tipo}`, c.anterior, c.nuevo, motivo]);
+      await cli.query(`insert into boletas_turno (turno_id, tipo, cantidad) values ($1, $2, $3) on conflict (turno_id, tipo) do update set cantidad = excluded.cantidad`, [id, c.tipo, c.nuevo]);
     }
     await cli.query('commit');
     if (!cambios) return { error: 'No cambiaste ningún monto. Escribí el valor nuevo solo en lo que quieras corregir.' };

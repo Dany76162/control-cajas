@@ -14,7 +14,7 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
   const filas = await boletas(desde, hasta);
   const emp = boletasPorEmpleado(filas, cfg.precios);
   // Tickets del período, para ver la foto de cada uno debajo del empleado que lo cargó.
-  const tickets = await q(`select g.id, g.monto, g.tipo, g.cantidad, g.foto, g.creado_at, t.fecha, t.id as turno_id, t.usuario_id from cargas g join turnos t on t.id = g.turno_id
+  const tickets = await q(`select g.id, g.monto, g.tipo, g.foto, g.creado_at, t.fecha, t.id as turno_id, t.usuario_id from cargas g join turnos t on t.id = g.turno_id
     where g.anulada_at is null and t.fecha between $1 and $2 order by t.fecha desc, g.creado_at desc`, [desde, hasta]);
   const tipos = [...new Set([...cfg.tipos_ticket, ...filas.map((f) => f.tipo)])];
   const hayPrecios = Object.keys(cfg.precios).length > 0;
@@ -85,7 +85,6 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
                         <span className="t">{fechaCorta(g.fecha)} {hora(g.creado_at)}</span>
                         <span className="m">{formatMonto(g.monto)}</span>
                         {g.tipo && <span className="pill idle">{g.tipo}</span>}
-                        <span>{g.cantidad} boleta{g.cantidad === 1 ? '' : 's'}</span>
                         {g.foto && <a href={`/fotos/${g.id}`} target="_blank">Ver foto</a>}
                         <a href={`/central/turno/${g.turno_id}`}>Ver turno</a>
                       </li>
@@ -97,7 +96,7 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
           </div>
         </section>
       )}
-      <p className="ayuda">Suma la cantidad de boletas de los tickets que cargó cada empleado, sin los anulados. {hayPrecios
+      <p className="ayuda">{cfg.pedir_cantidad ? 'La cantidad de boletas es la que cada empleado anota por tipo al cerrar la caja; la central puede corregirla desde el detalle del turno.' : 'Cada ticket cargado cuenta como una boleta.'} {hayPrecios
         ? `"A pagar" multiplica cada boleta por el pago cargado en Administración (${Object.entries(cfg.precios).map(([t, p]) => `${t}: ${formatMonto(p)}`).join(', ')}).`
         : 'Si cargás en Administración cuánto se paga por boleta de cada tipo, acá aparece también el total a pagarle a cada empleado.'} Cada empleado ve sus propias cantidades desde su celular.</p>
     </div>

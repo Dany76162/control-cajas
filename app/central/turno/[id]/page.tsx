@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { exigir } from '@/lib/auth';
-import { q, TICKETS_SQL, ticketsPorTipo, cierrePorTipo, getConfig } from '@/lib/db';
+import { q, TICKETS_SQL, ticketsPorTipo, cierrePorTipo, boletasTurno, getConfig } from '@/lib/db';
 import { hora, hoyAR, fechaCorta, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { estadoTurno, diferencia, type Turno } from '@/lib/estado';
@@ -22,6 +22,9 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
   const cargas = await q(`select g.*, u.nombre as anulo from cargas g left join usuarios u on u.id = g.anulada_por where turno_id = $1 order by g.creado_at desc`, [id]);
   const porTipo = await ticketsPorTipo('t.id = $1', [id]);
   const cierre = t.caja_id ? await cierrePorTipo(id, (await getConfig()).tipos_ticket) : [];
+  const declaradas = await boletasTurno(id);
+  const tiposBoletas = cierre.length ? cierre.map((x) => x.tipo) : ['Sin tipo'];
+  const pideCantidad = (await getConfig()).pedir_cantidad;
   const cerradoPorTipo = cierre.some((x) => x.contado !== null);
   const usaTipos = cerradoPorTipo || (!t.cierre_at && cierre.length > 1);
   const e = estadoTurno(t, hoyAR());
@@ -45,6 +48,7 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
             const d = Math.round(((x.contado ?? 0) - x.suma) * 100) / 100;
             return <span key={`c${x.tipo}`} style={{ display: 'contents' }}><dt>Cierre de {x.tipo}</dt><dd className={d && t.tickets_n ? 'err' : ''}>contado {formatMonto(x.contado ?? 0)} · tickets {formatMonto(x.suma)}{d && t.tickets_n ? ` · ${d > 0 ? 'sobran' : 'faltan'} ${formatMonto(Math.abs(d))}` : ''}</dd></span>;
           })}
+          {Object.keys(declaradas).length > 0 && <><dt>Boletas declaradas</dt><dd id="boletas-declaradas">{Object.entries(declaradas).map(([tp, n]) => `${tp === 'Sin tipo' ? '' : tp + ': '}${n}`).join(' · ')}</dd></>}
           {dif !== null && dif !== 0 && <><dt>Diferencia</dt><dd className="err">El cajero declaró {formatMonto(Math.abs(dif))} {dif > 0 ? 'más' : 'menos'} que la suma de tickets</dd></>}
         </dl>
       </section>
@@ -58,7 +62,6 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
                 <span className="t">{hora(g.creado_at)}</span>
                 <span className="m">{formatMonto(g.monto)}</span>
                 {g.tipo && <span className="pill idle">{g.tipo}</span>}
-                <span>{g.cantidad} boleta{g.cantidad === 1 ? '' : 's'}</span>
                 {g.anulada_at
                   ? <span className="pill idle fin">Anulado por {g.anulo}: {g.anulada_motivo}</span>
                   : <details>
@@ -85,6 +88,7 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
               {usaTipos
                 ? cierre.map((x, i) => <label key={x.tipo} htmlFor={`cierre_tipo_${i}`}>Contado al cierre de {x.tipo} ($)<input id={`cierre_tipo_${i}`} name={`cierre_tipo_${i}`} inputMode="decimal" autoComplete="off" placeholder={x.contado === null ? '' : formatMonto(x.contado)} /></label>)
                 : <label htmlFor="monto_cierre">Total de cierre ($)<input id="monto_cierre" name="monto_cierre" inputMode="decimal" autoComplete="off" placeholder={formatMonto(t.monto_cierre)} /></label>}
+              {(pideCantidad || Object.keys(declaradas).length > 0) && tiposBoletas.map((tp, i) => <label key={`b${tp}`} htmlFor={`boletas_tipo_${i}`}>Cantidad de boletas{tp === 'Sin tipo' ? '' : ` de ${tp}`}<input id={`boletas_tipo_${i}`} name={`boletas_tipo_${i}`} inputMode="numeric" autoComplete="off" placeholder={declaradas[tp] === undefined ? '' : String(declaradas[tp])} /></label>)}
               <label htmlFor="motivo">Motivo<input id="motivo" name="motivo" required minLength={5} placeholder="Ej.: el cajero cargó un cero de más" /></label>
             </FormAccion>
           </div>
@@ -94,7 +98,7 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
         <h2 className="ph">Historial de correcciones</h2>
         {corr.length === 0 ? <p className="vacio">Este turno no tiene correcciones.</p> : (
           <ul className="lista">
-            {corr.map((c) => <li key={c.id}>{fechaCorta(hoyAR(c.creado_at))} {hora(c.creado_at)} · {c.quien} cambió {NOMBRES[c.campo] ?? (c.campo.startsWith('cierre:') ? `Cierre de ${c.campo.slice(7)}` : c.campo)} de {formatMonto(c.anterior)} a <b>{formatMonto(c.nuevo)}</b>. Motivo: {c.motivo}</li>)}
+            {corr.map((c) => <li key={c.id}>{fechaCorta(hoyAR(c.creado_at))} {hora(c.creado_at)} · {c.quien} cambió {NOMBRES[c.campo] ?? (c.campo.startsWith('cierre:') ? `Cierre de ${c.campo.slice(7)}` : c.campo.startsWith('boletas:') ? `Boletas de ${c.campo.slice(8)}` : c.campo)} de {c.campo.startsWith('boletas:') ? (c.anterior ?? '—') : formatMonto(c.anterior)} a <b>{c.campo.startsWith('boletas:') ? c.nuevo : formatMonto(c.nuevo)}</b>. Motivo: {c.motivo}</li>)}
           </ul>
         )}
       </section>

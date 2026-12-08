@@ -19,7 +19,7 @@ const TANDA = 2000;
 // Accesos temporales: no se copian (quien restaura vuelve a entrar con su contraseña).
 const EXCLUIDAS = ['sesiones', 'invitaciones', 'informe_enlaces'];
 // Orden de carga al restaurar, por las referencias entre tablas. Las que no estén acá van al final.
-const ORDEN = ['sucursales', 'cajas', 'usuarios', 'turnos', 'correcciones', 'cargas', 'cierres_tipo', 'config', 'equipos', 'licencias', 'feriados'];
+const ORDEN = ['sucursales', 'cajas', 'usuarios', 'turnos', 'correcciones', 'cargas', 'cierres_tipo', 'boletas_turno', 'config', 'equipos', 'licencias', 'feriados'];
 const ARCHIVO = /^copia_(\d{4}-\d{2}-\d{2})\.jsonl\.gz$/;
 
 export type Copia = { archivo: string; fecha: string; bytes: number; hecha: Date };
