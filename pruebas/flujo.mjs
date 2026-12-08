@@ -77,7 +77,7 @@ try {
   await c.waitForSelector('#monto-conteo'); ok('cambio de turno: otro cajero abre la misma caja después del cierre');
   // Tickets uno por uno, con foto, y anulación
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-  await c.fill('#ticket-monto', '100.000');
+  await c.fill('#ticket-monto', '100.000'); await c.fill('#ticket-cantidad', '20');
   await c.waitForSelector('text=Vas a cargar');
   assert.ok(await c.locator('button:has-text("Cargar ticket")').isDisabled(), 'sin elegir el tipo no se puede cargar');
   await c.check('#ticket-tipo-0');
@@ -86,9 +86,9 @@ try {
   await c.waitForSelector('text=Ticket de Pago Fácil de');
   await c.waitForSelector('text=Llevás 1 ticket por');
   await c.waitForSelector('a:has-text("Ver foto")'); ok('ticket con foto cargado desde el formulario');
-  await c.fill('#ticket-monto', '2.000.000'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '2.000.000'); await c.fill('#ticket-cantidad', '1'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 2 tickets por');
-  await c.fill('#ticket-monto', '200000'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '200000'); await c.fill('#ticket-cantidad', '1'); await c.check('#ticket-tipo-1'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 3 tickets por');
   assert.match((await c.locator('.total-turno').innerText()).replace(/\s+/g, ' '), /3 tickets cargados \$\s2\.300\.000/); ok('los tickets se van sumando');
   assert.match((await c.locator('.por-tipo:not(.hoy)').innerText()).replace(/\s+/g, ' '), /Western Union: \$\s2\.200\.000 \(2\).*Pago Fácil: \$\s100\.000 \(1\)/); ok('el cajero ve el total separado por Pago Fácil y Western Union');
@@ -297,7 +297,7 @@ try {
 
   // En vivo: un ticket nuevo aparece solo en el panel
   await m.goto(BASE + '/central');
-  await c.fill('#ticket-monto', '10000'); await c.check('#ticket-tipo-0'); await c.click('button:has-text("Cargar ticket")');
+  await c.fill('#ticket-monto', '10000'); await c.fill('#ticket-cantidad', '1'); await c.check('#ticket-tipo-0'); await c.click('button:has-text("Cargar ticket")');
   await c.waitForSelector('text=Llevás 3 tickets por');
   await m.waitForSelector('text=1.960.000', { timeout: 30000 }); ok('el panel de la central se actualiza solo con el ticket nuevo');
   assert.match((await m.locator('.tile.main').innerText()).replace(/\s+/g, ' '), /Western Union: \$\s200\.000 · Pago Fácil: \$\s110\.000/); ok('el panel de la central separa lo recaudado por tipo de ticket');
@@ -405,14 +405,14 @@ try {
   await e.waitForSelector('text=equipo habilitado de la sucursal'); ok('al quitar el equipo, deja de poder marcar presente');
 
   // Boletas por empleado: el cajero ve lo suyo y la central ve a todos, con lo que hay que pagar.
-  const { rows: [top] } = await db.query(`select u.usuario, u.id, count(*)::int as n, count(*) filter (where g.tipo = 'Western Union')::int as wu from cargas g join turnos t on t.id = g.turno_id join usuarios u on u.id = t.usuario_id
+  const { rows: [top] } = await db.query(`select u.usuario, u.id, sum(g.cantidad)::int as n, coalesce(sum(g.cantidad) filter (where g.tipo = 'Western Union'), 0)::int as wu from cargas g join turnos t on t.id = g.turno_id join usuarios u on u.id = t.usuario_id
     where g.anulada_at is null and to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM') group by 1, 2 order by 3 desc limit 1`);
-  const { rows: [{ n: totalMes }] } = await db.query(`select count(*)::int as n from cargas g join turnos t on t.id = g.turno_id
+  const { rows: [{ n: totalMes }] } = await db.query(`select sum(g.cantidad)::int as n from cargas g join turnos t on t.id = g.turno_id
     where g.anulada_at is null and to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM')`);
   const cb = await entrar(top.usuario, 'cajero1234');
   await cb.waitForSelector('#total-hoy');
   assert.equal(await cb.locator('#boletas-mes tr.total td').nth(3).innerText(), String(top.n));
-  assert.equal(await cb.locator('#boletas-mes tr:has(td:text-is("Western Union")) td').nth(3).innerText(), String(top.wu)); ok('el cajero ve en su pantalla sus boletas del mes, por tipo y por quincena');
+  assert.equal(await cb.locator('#boletas-mes tr:has(td:text-is("Western Union")) td').nth(3).innerText(), String(top.wu)); assert.ok(top.n >= 20, 'la cantidad de boletas del ticket se suma'); ok('el cajero ve en su pantalla sus boletas del mes, por tipo y por quincena');
   await m.goto(BASE + '/central/boletas');
   assert.equal(await m.locator('#boletas-central tr.total td').nth(-2).innerText(), String(totalMes));
   assert.equal(await m.locator('#boletas-central th:has-text("A pagar")').count(), 0); ok('la central ve las boletas de todos los empleados por tipo');
@@ -422,7 +422,7 @@ try {
   await m.click('button:has-text("Guardar configuración")'); await m.waitForSelector('text=Configuración guardada');
   await m.goto(BASE + '/central/boletas');
   await m.waitForSelector('#boletas-central th:has-text("Envíos por QR")');
-  const { rows: [{ n: wuMes }] } = await db.query(`select count(*)::int as n from cargas g join turnos t on t.id = g.turno_id
+  const { rows: [{ n: wuMes }] } = await db.query(`select coalesce(sum(g.cantidad), 0)::int as n from cargas g join turnos t on t.id = g.turno_id
     where g.anulada_at is null and g.tipo = 'Western Union' and to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM')`);
   assert.match((await m.locator('#boletas-central tr.total td').last().innerText()).replace(/\D/g, ''), new RegExp('^' + wuMes * 100)); ok('con el pago por boleta cargado, la central ve cuánto pagarle a cada uno, y se agrega Envíos por QR');
   await m.goto(BASE + '/central/admin');

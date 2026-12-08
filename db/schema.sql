@@ -153,3 +153,5 @@ create table if not exists cierres_tipo (
   monto numeric(14,2) not null check (monto >= 0),
   primary key (turno_id, tipo)
 );
+-- Cantidad de boletas que incluye cada ticket (un ticket puede resumir varias boletas).
+alter table cargas add column if not exists cantidad int not null default 1 check (cantidad > 0);

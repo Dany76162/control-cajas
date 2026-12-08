@@ -26,10 +26,10 @@ export const TICKETS_SQL = `(select count(*)::int from cargas g where g.turno_id
      full join (select coalesce(tipo, 'Sin tipo') as tipo, sum(monto) as suma from cargas where turno_id = t.id and anulada_at is null group by 1) x using (tipo)
      where exists (select 1 from cierres_tipo where turno_id = t.id)) as dif_tipos`;
 
-export async function getConfig(): Promise<{ monto_inicial: number; foto_obligatoria: boolean; presente_restringido: boolean; vacaciones_desde: number; vacaciones_tope: number | null; tipos_ticket: string[]; precios: Record<string, number> }> {
+export async function getConfig(): Promise<{ monto_inicial: number; foto_obligatoria: boolean; presente_restringido: boolean; vacaciones_desde: number; vacaciones_tope: number | null; tipos_ticket: string[]; pedir_cantidad: boolean; precios: Record<string, number> }> {
   const r = Object.fromEntries((await q(`select clave, valor from config where clave not like 'logo\\_%'`)).map((x) => [x.clave, x.valor]));
   return { monto_inicial: Number(r.monto_inicial ?? 5000), foto_obligatoria: r.foto_obligatoria === '1', presente_restringido: r.presente_restringido === '1', vacaciones_desde: Number(r.vacaciones_desde ?? new Date().getFullYear()),
-    vacaciones_tope: r.vacaciones_tope === undefined || r.vacaciones_tope === '' ? null : Number(r.vacaciones_tope), tipos_ticket: leerTipos(r.tipos_ticket ?? ''), precios: leerPrecios(r.precios_ticket) };
+    vacaciones_tope: r.vacaciones_tope === undefined || r.vacaciones_tope === '' ? null : Number(r.vacaciones_tope), tipos_ticket: leerTipos(r.tipos_ticket ?? ''), pedir_cantidad: r.pedir_cantidad !== '0', precios: leerPrecios(r.precios_ticket) };
 }
 
 // Tipos de ticket: texto separado por comas, sin repetidos, hasta 8.
@@ -67,7 +67,7 @@ export function leerPrecios(texto: string | undefined): Record<string, number> {
 export type BoletasFila = { usuario_id: number; nombre: string; sucursal: string | null; tipo: string; n: number; suma: number };
 // Boletas (tickets no anulados) por empleado y tipo en un rango de fechas. Con usuarioId, solo las de ese empleado.
 export async function boletas(desde: string, hasta: string, usuarioId?: number): Promise<BoletasFila[]> {
-  return q<BoletasFila>(`select u.id as usuario_id, u.nombre, s.nombre as sucursal, coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma
+  return q<BoletasFila>(`select u.id as usuario_id, u.nombre, s.nombre as sucursal, coalesce(g.tipo, 'Sin tipo') as tipo, sum(g.cantidad)::int as n, sum(g.monto) as suma
     from cargas g join turnos t on t.id = g.turno_id join usuarios u on u.id = t.usuario_id left join sucursales s on s.id = u.sucursal_id
     where g.anulada_at is null and t.fecha between $1 and $2 and ($3::int is null or u.id = $3) group by u.id, u.nombre, s.nombre, 4 order by u.nombre, 4`, [desde, hasta, usuarioId ?? null]);
 }

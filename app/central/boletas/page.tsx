@@ -63,7 +63,7 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
           </div>
         )}
       </section>
-      <p className="ayuda">Cuenta los tickets cargados por cada empleado, sin los anulados. {hayPrecios
+      <p className="ayuda">Suma la cantidad de boletas de los tickets que cargó cada empleado, sin los anulados. {hayPrecios
         ? `"A pagar" multiplica cada boleta por el pago cargado en Administración (${Object.entries(cfg.precios).map(([t, p]) => `${t}: ${formatMonto(p)}`).join(', ')}).`
         : 'Si cargás en Administración cuánto se paga por boleta de cada tipo, acá aparece también el total a pagarle a cada empleado.'} Cada empleado ve sus propias cantidades desde su celular.</p>
     </div>

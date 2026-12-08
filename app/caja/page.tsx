@@ -112,7 +112,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
             <>
               <div className="total-turno"><span>{t.tickets_n} ticket{t.tickets_n === 1 ? '' : 's'} cargado{t.tickets_n === 1 ? '' : 's'}</span><b>{formatMonto(t.tickets_suma)}</b></div>
               {porTipo.length > 0 && cfg.tipos_ticket.length > 1 && <p className="por-tipo">{porTipo.map((x) => <span key={x.tipo}>{x.tipo}: <b>{formatMonto(x.suma)}</b> ({x.n})</span>)}</p>}
-              <FormTicket accion={cargarTicket} fotoObligatoria={cfg.foto_obligatoria} tipos={cfg.tipos_ticket} />
+              <FormTicket accion={cargarTicket} fotoObligatoria={cfg.foto_obligatoria} tipos={cfg.tipos_ticket} pedirCantidad={cfg.pedir_cantidad} />
             </>)}
           {paso(4, 'Conteo del mediodía', !!t.conteo_at, false,
             t.conteo_at
@@ -149,6 +149,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
                   <span className="t">{hora(g.creado_at)}</span>
                   <span className="m">{formatMonto(g.monto)}</span>
                   {g.tipo && <span className="pill idle">{g.tipo}</span>}
+                  {cfg.pedir_cantidad && <span>{g.cantidad} boleta{g.cantidad === 1 ? '' : 's'}</span>}
                   {g.foto ? <a href={`/fotos/${g.id}`} target="_blank">Ver foto</a> : <span className="tenue">Sin foto</span>}
                   {g.anulada_at
                     ? <span className="pill idle fin">Anulado: {g.anulada_motivo}</span>
@@ -199,7 +200,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
               </table>
             </div>
           )}
-          <p className="ayuda">Cantidad de boletas que cargaste, sin contar las anuladas. Es lo mismo que ve la central.</p>
+          <p className="ayuda">Cantidad de boletas que cargaste en tus tickets, sin contar los anulados. Es lo mismo que ve la central.</p>
         </div>
       </section>
       {cerrados.length > 0 && (

@@ -58,6 +58,7 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
                 <span className="t">{hora(g.creado_at)}</span>
                 <span className="m">{formatMonto(g.monto)}</span>
                 {g.tipo && <span className="pill idle">{g.tipo}</span>}
+                <span>{g.cantidad} boleta{g.cantidad === 1 ? '' : 's'}</span>
                 {g.anulada_at
                   ? <span className="pill idle fin">Anulado por {g.anulo}: {g.anulada_motivo}</span>
                   : <details>

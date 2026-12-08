@@ -55,6 +55,7 @@ export default async function Admin() {
                 <input id={`cfg-precio-${i}`} name={`precio_${i}`} inputMode="decimal" autoComplete="off" defaultValue={cfg.precios[t] ? String(cfg.precios[t]) : ''} />
               </label>
             ))}
+            <label htmlFor="cfg-cantidad" className="check"><input id="cfg-cantidad" name="pedir_cantidad" type="checkbox" defaultChecked={cfg.pedir_cantidad} /> Pedir la cantidad de boletas en cada ticket</label>
             <label htmlFor="cfg-foto" className="check"><input id="cfg-foto" name="foto_obligatoria" type="checkbox" defaultChecked={cfg.foto_obligatoria} /> Exigir foto en cada ticket</label>
             <label htmlFor="cfg-presente" className="check"><input id="cfg-presente" name="presente_restringido" type="checkbox" defaultChecked={cfg.presente_restringido} /> Marcar presente solo desde equipos habilitados de la sucursal</label>
           </FormAccion>

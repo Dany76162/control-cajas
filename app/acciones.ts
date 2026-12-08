@@ -210,6 +210,11 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
   if (cfg.tipos_ticket.length === 1) tipo = cfg.tipos_ticket[0];
   else if (cfg.tipos_ticket.length > 1 && (!tipo || !cfg.tipos_ticket.includes(tipo))) return { error: `Elegí de qué es el ticket: ${cfg.tipos_ticket.join(' o ')}.` };
   else if (cfg.tipos_ticket.length === 0) tipo = null;
+  let cantidad = 1;
+  if (cfg.pedir_cantidad) {
+    cantidad = Number(txt(f, 'cantidad'));
+    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 100000) return { error: 'Escribí cuántas boletas incluye el ticket (un número entero, 1 o más).' };
+  }
   const foto = f.get('foto');
   let archivo: string | null = null;
   if (foto instanceof File && foto.size > 0) {
@@ -219,10 +224,10 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
     await mkdir(/*turbopackIgnore: true*/ FOTOS_DIR, { recursive: true });
     await writeFile(join(/*turbopackIgnore: true*/ FOTOS_DIR, archivo), buf);
   } else if (cfg.foto_obligatoria) return { error: 'Sacale una foto al ticket para poder cargarlo.' };
-  await q(`insert into cargas (turno_id, monto, foto, tipo) values ($1, $2, $3, $4)`, [t.id, monto, archivo, tipo]);
+  await q(`insert into cargas (turno_id, monto, foto, tipo, cantidad) values ($1, $2, $3, $4, $5)`, [t.id, monto, archivo, tipo, cantidad]);
   const [s] = await q(`select count(*)::int as n, sum(monto) as suma from cargas where turno_id = $1 and anulada_at is null`, [t.id]);
   listo();
-  return { ok: `Ticket${tipo ? ` de ${tipo}` : ''} de ${formatMonto(monto)} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
+  return { ok: `Ticket${tipo ? ` de ${tipo}` : ''} de ${formatMonto(monto)}${cfg.pedir_cantidad ? ` (${cantidad} boleta${cantidad > 1 ? 's' : ''})` : ''} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
 }
 
 export async function anularTicket(_: Resultado, f: FormData): Promise<Resultado> {
@@ -261,7 +266,7 @@ export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultad
     if (p > 0) precios[tipo] = p;
   }
   await q(`insert into config (clave, valor) values ('precios_ticket', $1) on conflict (clave) do update set valor = excluded.valor`, [JSON.stringify(precios)]);
-  await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2), ('presente_restringido', $3) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0', f.get('presente_restringido') === 'on' ? '1' : '0']);
+  await q(`insert into config (clave, valor) values ('monto_inicial', $1), ('foto_obligatoria', $2), ('presente_restringido', $3), ('pedir_cantidad', $4) on conflict (clave) do update set valor = excluded.valor`, [String(monto), f.get('foto_obligatoria') === 'on' ? '1' : '0', f.get('presente_restringido') === 'on' ? '1' : '0', f.get('pedir_cantidad') === 'on' ? '1' : '0']);
   listo();
   return { ok: 'Configuración guardada.' };
 }
