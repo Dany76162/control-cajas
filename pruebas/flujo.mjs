@@ -25,6 +25,7 @@ const texto = (p) => p.locator('main').innerText();
 
 try {
   // s1c2 queda sin caja fija para probar la elección manual y el cambio de turno
+  await db.query(`update config set valor = 'Pago Fácil, Western Union' where clave = 'tipos_ticket'`); // el flujo se prueba con dos tipos
   await db.query(`update usuarios set caja_id = null where usuario = 's1c2'`);
   // Acceso
   let p = await (await b.newContext()).newPage();

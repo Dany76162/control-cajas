@@ -145,7 +145,7 @@ create table if not exists informe_enlaces (
 alter table cargas add column if not exists foto_drive_at timestamptz;
 -- Tipo de ticket (por ejemplo Pago Fácil o Western Union). La lista se edita en Configuración.
 alter table cargas add column if not exists tipo text;
-insert into config (clave, valor) values ('tipos_ticket', 'Pago Fácil, Western Union') on conflict do nothing;
+insert into config (clave, valor) values ('tipos_ticket', 'Pago Fácil, Western Union, Envíos por QR') on conflict do nothing;
 -- Cierre de caja separado por tipo de ticket: lo contado de cada tipo. turnos.monto_cierre guarda la suma.
 create table if not exists cierres_tipo (
   turno_id int not null references turnos(id),
@@ -155,3 +155,7 @@ create table if not exists cierres_tipo (
 );
 -- Cantidad de boletas que incluye cada ticket (un ticket puede resumir varias boletas).
 alter table cargas add column if not exists cantidad int not null default 1 check (cantidad > 0);
+-- Envíos por QR: se suma una sola vez a las instalaciones que seguían con los dos tipos de origen. Si después la central lo quita, no vuelve.
+update config set valor = 'Pago Fácil, Western Union, Envíos por QR' where clave = 'tipos_ticket' and valor = 'Pago Fácil, Western Union'
+  and not exists (select 1 from config where clave = 'tipos_qr_agregado');
+insert into config (clave, valor) values ('tipos_qr_agregado', '1') on conflict do nothing;
