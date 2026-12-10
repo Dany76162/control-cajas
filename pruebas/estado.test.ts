@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { estadoTurno, recaudado, type Turno } from '../lib/estado';
+import { estadoTurno, recaudado, diferencia, type Turno } from '../lib/estado';
 
 // Horas de Argentina (UTC-3) escritas en UTC.
 const ar = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 7, h + 3, m));
@@ -29,3 +29,12 @@ const cerrado = { ...base, cierre_at: ar(18), monto_cierre: 300, tickets_n: 2, t
 assert.equal(estadoTurno({ ...cerrado, dif_tipos: 0 }, hoy, ar(19)).texto, 'Cerrado');
 assert.equal(estadoTurno({ ...cerrado, dif_tipos: 200 }, hoy, ar(19)).texto, 'Cerrado con diferencia', 'diferencias por tipo que se compensan en el total');
 console.log('estado con tickets: 3 casos OK');
+
+// Si se anulan todos los tickets de un turno cerrado, lo recaudado es 0 y la diferencia queda a la vista.
+{
+  const t = { id: 9, fecha: '2026-12-01', usuario_id: 1, sucursal_id: 1, caja_id: 1, presente_at: new Date(), apertura_at: new Date(), monto_inicial: 0, conteo_at: null, monto_conteo: null,
+    cierre_at: new Date(), monto_cierre: 1000, tickets_n: 0, tickets_suma: 0, tickets_todos: 1 } as Turno;
+  assert.equal(recaudado(t), 0); assert.equal(diferencia(t), 1000); assert.equal(estadoTurno(t, '2026-12-01').texto, 'Cerrado con diferencia');
+  assert.equal(recaudado({ ...t, tickets_todos: 0 }), 1000); assert.equal(diferencia({ ...t, tickets_todos: 0 }), null);
+  console.log('estado con todos los tickets anulados: 5 casos OK');
+}

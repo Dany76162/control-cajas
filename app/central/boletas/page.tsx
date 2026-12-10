@@ -19,7 +19,7 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
   const tipos = [...new Set([...cfg.tipos_ticket, ...filas.map((f) => f.tipo)])];
   const hayPrecios = Object.keys(cfg.precios).length > 0;
   const tot = (tipo: string) => emp.reduce((a, e) => a + (e.porTipo[tipo]?.n ?? 0), 0);
-  const total = emp.reduce((a, e) => ({ n: a.n + e.n, suma: a.suma + e.suma, pago: a.pago + e.pago }), { n: 0, suma: 0, pago: 0 });
+  const total = emp.reduce((a, e) => ({ n: a.n + e.n, suma: Math.round((a.suma + e.suma) * 100) / 100, pago: Math.round((a.pago + e.pago) * 100) / 100 }), { n: 0, suma: 0, pago: 0 });
   // Atajos: quincenas del mes en curso y del anterior.
   const d = new Date(hoy + 'T00:00:00Z'); d.setUTCDate(0);
   const ant = d.toISOString().slice(0, 7), finAnt = d.toISOString().slice(0, 10);
@@ -44,7 +44,7 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
       <p className="por-tipo">{atajos.map(([t, a, b]) => <a key={t} href={`/central/boletas?desde=${a}&hasta=${b}`}>{t}</a>)}</p>
       <div className="tiles">
         <div className="tile main"><div className="k">Boletas en el período</div><div className="v">{total.n}</div><div className="nota">{formatMonto(total.suma)} cobrados</div></div>
-        {tipos.map((t) => <div className="tile" key={t}><div className="k">{t}</div><div className="v">{tot(t)}</div><div className="nota">{formatMonto(filas.filter((f) => f.tipo === t).reduce((a, f) => a + f.suma, 0))}</div></div>)}
+        {tipos.map((t) => <div className="tile" key={t}><div className="k">{t}</div><div className="v">{tot(t)}</div><div className="nota">{formatMonto(Math.round(filas.filter((f) => f.tipo === t).reduce((a, f) => a + f.suma, 0) * 100) / 100)}</div></div>)}
         {hayPrecios && <div className="tile"><div className="k">A pagar por boletas</div><div className="v">{formatMonto(total.pago)}</div></div>}
       </div>
       <section className="panel">

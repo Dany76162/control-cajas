@@ -24,7 +24,7 @@ export default async function Central({ searchParams }: { searchParams: Promise<
   ]);
 
   const est = (t: Turno) => estadoTurno(t, hoy, ahora);
-  const total = turnos.reduce((a, t) => a + recaudado(t), 0);
+  const total = Math.round(turnos.reduce((a, t) => a + recaudado(t), 0) * 100) / 100;
   const presentes = new Set(turnos.map((t) => t.usuario_id)).size;
   const abiertas = turnos.filter((t) => t.caja_id && !t.cierre_at).length;
   const conCaja = turnos.filter((t) => t.caja_id);

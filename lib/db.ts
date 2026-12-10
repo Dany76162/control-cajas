@@ -22,6 +22,7 @@ export const HOY_SQL = `(now() at time zone '${TZ}')::date`;
 // Columnas calculadas de un turno (alias t): cantidad y suma de tickets no anulados.
 export const TICKETS_SQL = `(select count(*)::int from cargas g where g.turno_id = t.id and g.anulada_at is null) as tickets_n,
   (select coalesce(sum(g.monto), 0) from cargas g where g.turno_id = t.id and g.anulada_at is null) as tickets_suma,
+  (select count(*)::int from cargas g where g.turno_id = t.id) as tickets_todos,
   (select coalesce(sum(abs(coalesce(k.monto, 0) - coalesce(x.suma, 0))), 0)
      from (select tipo, monto from cierres_tipo where turno_id = t.id) k
      full join (select coalesce(tipo, 'Sin tipo') as tipo, sum(monto) as suma from cargas where turno_id = t.id and anulada_at is null group by 1) x using (tipo)
@@ -29,13 +30,21 @@ export const TICKETS_SQL = `(select count(*)::int from cargas g where g.turno_id
 
 export async function getConfig(): Promise<{ monto_inicial: number; foto_obligatoria: boolean; presente_restringido: boolean; vacaciones_desde: number; vacaciones_tope: number | null; tipos_ticket: string[]; pedir_cantidad: boolean; precios: Record<string, number> }> {
   const r = Object.fromEntries((await q(`select clave, valor from config where clave not like 'logo\\_%'`)).map((x) => [x.clave, x.valor]));
-  return { monto_inicial: Number(r.monto_inicial ?? 5000), foto_obligatoria: r.foto_obligatoria === '1', presente_restringido: r.presente_restringido === '1', vacaciones_desde: Number(r.vacaciones_desde ?? new Date().getFullYear()),
+  return { monto_inicial: Number(r.monto_inicial ?? 5000), foto_obligatoria: r.foto_obligatoria === '1', presente_restringido: r.presente_restringido === '1', vacaciones_desde: Number(r.vacaciones_desde ?? new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()).slice(0, 4)),
     vacaciones_tope: r.vacaciones_tope === undefined || r.vacaciones_tope === '' ? null : Number(r.vacaciones_tope), tipos_ticket: leerTipos(r.tipos_ticket ?? ''), pedir_cantidad: r.pedir_cantidad !== '0', precios: leerPrecios(r.precios_ticket) };
 }
 
-// Tipos de ticket: texto separado por comas, sin repetidos, hasta 8.
+// Tipos de ticket: texto separado por comas, hasta 8. No se repiten aunque cambien mayúsculas, acentos o espacios,
+// y "Sin tipo" queda reservado para los tickets sin tipo.
+const sinMarcas = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ');
 export function leerTipos(texto: string): string[] {
-  return [...new Set(texto.split(/[,\n]/).map((x) => x.trim().slice(0, 30)).filter(Boolean))].slice(0, 8);
+  const vistos = new Set<string>(['sin tipo']), tipos: string[] = [];
+  for (const crudo of texto.split(/[,\n]/)) {
+    const t = crudo.trim().replace(/\s+/g, ' ').slice(0, 30), k = sinMarcas(t);
+    if (!t || vistos.has(k)) continue;
+    vistos.add(k); tipos.push(t);
+  }
+  return tipos.slice(0, 8);
 }
 export type PorTipo = { tipo: string; n: number; suma: number };
 // Cantidad y suma de tickets no anulados por tipo, para los turnos que cumplan la condición (alias t).
@@ -68,16 +77,21 @@ export function leerPrecios(texto: string | undefined): Record<string, number> {
 export type BoletasFila = { usuario_id: number; nombre: string; sucursal: string | null; tipo: string; n: number; suma: number };
 // Boletas (tickets no anulados) por empleado y tipo en un rango de fechas. Con usuarioId, solo las de ese empleado.
 export async function boletas(desde: string, hasta: string, usuarioId?: number): Promise<BoletasFila[]> {
-  // La cantidad sale de lo declarado al cierre de cada turno; si no se pide la cantidad, se cuenta un ticket como una boleta.
+  // Se decide turno por turno: si el turno tiene boletas declaradas al cierre, valen esas. Si no tiene (turnos de antes de que
+  // existiera la declaración, o cerrados sin ella), cada ticket cuenta como una boleta. Un turno todavía abierto, cuando la
+  // cantidad se pide al cierre, cuenta 0 hasta que se cierre.
   const declarada = (await q(`select valor from config where clave = 'pedir_cantidad'`))[0]?.valor !== '0';
   return q<BoletasFila>(`with tk as (
-      select t.id as turno, t.usuario_id, coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma
-      from cargas g join turnos t on t.id = g.turno_id where g.anulada_at is null and t.fecha between $1 and $2 group by 1, 2, 3),
-    bt as (select t.id as turno, t.usuario_id, b.tipo, b.cantidad from boletas_turno b join turnos t on t.id = b.turno_id where t.fecha between $1 and $2),
-    z as (select coalesce(tk.usuario_id, bt.usuario_id) as usuario_id, tipo, case when $4 then coalesce(bt.cantidad, 0) else coalesce(tk.n, 0) end as n, coalesce(tk.suma, 0) as suma
+      select t.id as turno, coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma
+      from cargas g join turnos t on t.id = g.turno_id where g.anulada_at is null and t.fecha between $1 and $2 group by 1, 2),
+    bt as (select t.id as turno, b.tipo, b.cantidad from boletas_turno b join turnos t on t.id = b.turno_id where t.fecha between $1 and $2),
+    z as (select turno, tipo, coalesce(tk.suma, 0) as suma,
+        case when exists (select 1 from boletas_turno x where x.turno_id = turno) then coalesce(bt.cantidad, 0)
+             when $4 and (select cierre_at from turnos where id = turno) is null then 0
+             else coalesce(tk.n, 0) end as n
       from tk full join bt using (turno, tipo))
     select u.id as usuario_id, u.nombre, s.nombre as sucursal, z.tipo, sum(z.n)::int as n, sum(z.suma) as suma
-    from z join usuarios u on u.id = z.usuario_id left join sucursales s on s.id = u.sucursal_id
+    from z join turnos t on t.id = z.turno join usuarios u on u.id = t.usuario_id left join sucursales s on s.id = u.sucursal_id
     where ($3::int is null or u.id = $3) group by u.id, u.nombre, s.nombre, z.tipo having sum(z.n) > 0 or sum(z.suma) > 0 order by u.nombre, z.tipo`, [desde, hasta, usuarioId ?? null, declarada]);
 }
 // Boletas declaradas al cierre de un turno, por tipo.
@@ -91,7 +105,7 @@ export function boletasPorEmpleado(filas: BoletasFila[], precios: Record<string,
   for (const f of filas) {
     const e = m.get(f.usuario_id) ?? { usuario_id: f.usuario_id, nombre: f.nombre, sucursal: f.sucursal, porTipo: {}, n: 0, suma: 0, pago: 0 };
     e.porTipo[f.tipo] = { n: f.n, suma: f.suma };
-    e.n += f.n; e.suma += f.suma; e.pago += f.n * (precios[f.tipo] ?? 0);
+    e.n += f.n; e.suma = Math.round((e.suma + f.suma) * 100) / 100; e.pago = Math.round((e.pago + f.n * (precios[f.tipo] ?? 0)) * 100) / 100;
     m.set(f.usuario_id, e);
   }
   return [...m.values()];

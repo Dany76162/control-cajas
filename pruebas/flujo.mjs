@@ -409,6 +409,23 @@ try {
   await e.click('button:has-text("Registrar salida sin abrir caja")');
   await e.waitForSelector('text=equipo habilitado de la sucursal'); ok('al quitar el equipo, deja de poder marcar presente');
 
+  // Auditoría: turnos que quedaron abiertos de un día anterior.
+  await db.query(`update config set valor = '0' where clave = 'presente_restringido'`);
+  const { rows: [libre] } = await db.query(`select u.id, u.usuario, c.id as caja, c.sucursal_id from usuarios u join cajas c on c.sucursal_id = u.sucursal_id
+    where u.rol = 'cajero' and u.activo and u.usuario ~ '^s[0-9]+c[0-9]+$' and c.activa and (u.caja_id is null or u.caja_id = c.id)
+      and not exists (select 1 from turnos t where t.cierre_at is null and (t.usuario_id = u.id or t.caja_id = c.id)) limit 1`);
+  const { rows: [sinCaja] } = await db.query(`insert into turnos (fecha, usuario_id, sucursal_id, presente_at) values (current_date - 3, $1, $2, now() - interval '3 days') returning id`, [libre.id, libre.sucursal_id]);
+  await m.goto(BASE + '/central/turno/' + sinCaja.id);
+  await m.click('button:has-text("Registrar salida ahora")'); await m.waitForSelector('text=Salida registrada');
+  assert.ok((await db.query(`select cierre_at from turnos where id = $1`, [sinCaja.id])).rows[0].cierre_at); ok('la central registra la salida de un turno sin caja que quedó abierto');
+  const { rows: [viejo] } = await db.query(`insert into turnos (fecha, usuario_id, sucursal_id, caja_id, presente_at, apertura_at, monto_inicial) values (current_date - 2, $1, $2, $3, now() - interval '2 days', now() - interval '2 days', 5000) returning id`, [libre.id, libre.sucursal_id, libre.caja]);
+  const cv = await entrar(libre.usuario, 'cajero1234');
+  await cv.fill('#ticket-monto', '1234'); await cv.check('#ticket-tipo-0'); await cv.click('button:has-text("Cargar ticket")');
+  await cv.waitForSelector('text=quedó abierto de un día anterior');
+  assert.equal((await db.query(`select count(*)::int as n from cargas where turno_id = $1`, [viejo.id])).rows[0].n, 0); ok('en un turno de un día anterior no se pueden cargar tickets: hay que cerrarlo primero');
+  await db.query(`update turnos set cierre_at = now(), monto_cierre = 0 where id = $1`, [viejo.id]);
+  await db.query(`update config set valor = '1' where clave = 'presente_restringido'`);
+
   // Boletas por empleado: el cajero ve lo suyo y la central ve a todos, con lo que hay que pagar.
   const { rows: [top] } = await db.query(`select u.usuario, u.id, sum(g.cantidad)::int as n, coalesce(sum(g.cantidad) filter (where g.tipo = 'Western Union'), 0)::int as wu from boletas_turno g join turnos t on t.id = g.turno_id join usuarios u on u.id = t.usuario_id
     where to_char(t.fecha, 'YYYY-MM') = to_char(now() at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM') group by 1, 2 order by 3 desc limit 1`);

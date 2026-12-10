@@ -22,11 +22,17 @@ export function FormTicket({ accion, fotoObligatoria, tipos }: { accion: (prev: 
   const [errFoto, setErrFoto] = useState('');
   const [tipo, setTipo] = useState('');
   const [foto, setFoto] = useState('');
+  const enviando = useRef(false); // evita dos tickets por un doble toque mientras se achica la foto
   const elegir = tipos.length > 1;
   const ref = useRef<HTMLFormElement>(null);
   const monto = parseMonto(texto);
 
   async function enviar(fd: FormData) {
+    if (enviando.current) return;
+    enviando.current = true;
+    try { await enviarUna(fd); } finally { enviando.current = false; }
+  }
+  async function enviarUna(fd: FormData) {
     setErrFoto('');
     const foto = fd.get('foto');
     fd.delete('foto');

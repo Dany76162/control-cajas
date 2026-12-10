@@ -40,20 +40,26 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   // Recaudación de tickets por tipo, por día y sucursal.
   const pt = wb.addWorksheet('Por tipo de ticket');
   pt.columns = [{ header: 'Fecha', key: 'fecha', width: 12 }, { header: 'Sucursal', key: 'sucursal', width: 16 }, { header: 'Tipo', key: 'tipo', width: 18 }, { header: 'Tickets', key: 'n', width: 9 }, { header: 'Monto', key: 'monto', width: 16 }, { header: 'Contado al cierre', key: 'contado', width: 18 }, { header: 'Diferencia', key: 'dif', width: 14 }];
+  // "Contado" y "Diferencia" comparan solo los turnos que se cerraron por tipo (los abiertos o cerrados por total no entran en la diferencia).
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const cerradosPorTipo = new Set<number>((await q(`select distinct k.turno_id from cierres_tipo k join turnos t on t.id = k.turno_id where t.fecha between $1 and $2`, [desde, hasta])).map((x) => x.turno_id));
   const gt = new Map<string, any>();
   for (const g of cargas) {
     if (g.anulada_at) continue;
     const k = `${g.fecha}|${g.sucursal}|${g.tipo ?? ''}`;
-    const x = gt.get(k) ?? { fecha: fechaCorta(g.fecha), sucursal: g.sucursal, tipo: g.tipo ?? 'Sin tipo', n: 0, monto: 0 };
-    x.n++; x.monto += g.monto;
+    const x = gt.get(k) ?? { fecha: fechaCorta(g.fecha), sucursal: g.sucursal, tipo: g.tipo ?? 'Sin tipo', n: 0, monto: 0, base: 0 };
+    x.n++; x.monto = r2(x.monto + g.monto);
+    if (cerradosPorTipo.has(g.turno_id)) x.base = r2(x.base + g.monto);
     gt.set(k, x);
   }
-  const cierres = await q(`select t.fecha, s.nombre as sucursal, k.tipo, sum(k.monto) as contado from cierres_tipo k join turnos t on t.id = k.turno_id
-    join sucursales s on s.id = t.sucursal_id where t.fecha between $1 and $2 group by 1, 2, 3`, [desde, hasta]);
+  // Como en las pantallas: un turno sin ningún ticket no genera diferencia.
+  const cierres = await q(`select t.fecha, s.nombre as sucursal, k.tipo, sum(k.monto) as contado,
+      sum(k.monto) filter (where exists (select 1 from cargas g where g.turno_id = t.id)) as comparable
+    from cierres_tipo k join turnos t on t.id = k.turno_id join sucursales s on s.id = t.sucursal_id where t.fecha between $1 and $2 group by 1, 2, 3`, [desde, hasta]);
   for (const k of cierres) {
     const clave = `${k.fecha}|${k.sucursal}|${k.tipo === 'Sin tipo' ? '' : k.tipo}`;
-    const x = gt.get(clave) ?? { fecha: fechaCorta(k.fecha), sucursal: k.sucursal, tipo: k.tipo, n: 0, monto: 0 };
-    x.contado = k.contado; x.dif = Math.round((k.contado - x.monto) * 100) / 100;
+    const x = gt.get(clave) ?? { fecha: fechaCorta(k.fecha), sucursal: k.sucursal, tipo: k.tipo, n: 0, monto: 0, base: 0 };
+    x.contado = k.contado; x.dif = r2((k.comparable ?? 0) - x.base);
     gt.set(clave, x);
   }
   for (const x of gt.values()) pt.addRow(x);
@@ -66,7 +72,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   for (const e of boletasPorEmpleado(await boletas(desde, hasta), precios)) {
     for (const [tipo, x] of Object.entries(e.porTipo)) be.addRow({ nombre: e.nombre, sucursal: e.sucursal ?? '', tipo, n: x.n, monto: x.suma, precio: precios[tipo] ?? null, pago: precios[tipo] ? x.n * precios[tipo] : null });
     be.addRow({ nombre: e.nombre, sucursal: e.sucursal ?? '', tipo: 'Total', n: e.n, monto: e.suma, pago: e.pago || null }).font = { bold: true };
-    tot.n += e.n; tot.monto += e.suma; tot.pago += e.pago;
+    tot.n += e.n; tot.monto = Math.round((tot.monto + e.suma) * 100) / 100; tot.pago = Math.round((tot.pago + e.pago) * 100) / 100;
   }
   be.addRow({ nombre: 'Todos los empleados', tipo: 'Total', n: tot.n, monto: tot.monto, pago: tot.pago || null }).font = { bold: true };
   for (const c of ['monto', 'precio', 'pago']) be.getColumn(c).numFmt = '#,##0.00';
@@ -106,7 +112,7 @@ export async function construirExcel(desde: string, hasta: string): Promise<Buff
   for (const t of turnos) {
     const k = t.fecha + '|' + t.sucursal_id;
     const g = grupos.get(k) ?? { fecha: fechaCorta(t.fecha), sucursal: t.sucursal, dir: t.direccion, loc: t.localidad, n: 0, rec: 0 };
-    if (t.caja_id) { g.n++; g.rec += recaudado(t); }
+    if (t.caja_id) { g.n++; g.rec = Math.round((g.rec + recaudado(t)) * 100) / 100; }
     grupos.set(k, g);
   }
   for (const g of grupos.values()) res.addRow(g);

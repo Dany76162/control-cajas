@@ -9,24 +9,26 @@ export type Turno = {
   id: number; fecha: string; usuario_id: number; sucursal_id: number; caja_id: number | null;
   presente_at: Date; apertura_at: Date | null; monto_inicial: number | null;
   conteo_at: Date | null; monto_conteo: number | null; cierre_at: Date | null; monto_cierre: number | null;
-  cajero?: string; numero?: number | null; tickets_n?: number; tickets_suma?: number; dif_tipos?: number;
+  cajero?: string; numero?: number | null; tickets_n?: number; tickets_suma?: number; tickets_todos?: number; dif_tipos?: number;
 };
 export type Estado = { tono: 'ok' | 'warn' | 'crit' | 'idle'; texto: string; pendiente: boolean };
 
 // Si el turno tiene tickets cargados, lo recaudado es su suma. Si no, lo que declaró el cajero.
+// "Tuvo tickets" cuenta también los anulados: si se anulan todos, lo recaudado es 0 y el cierre queda con diferencia a la vista.
+const tuvoTickets = (t: Turno) => !!(t.tickets_n || t.tickets_todos);
 export function recaudado(t: Turno): number {
-  if (t.tickets_n) return t.tickets_suma ?? 0;
+  if (tuvoTickets(t)) return t.tickets_suma ?? 0;
   return t.monto_cierre ?? t.monto_conteo ?? 0;
 }
 // Diferencia entre el total declarado al cierre y la suma de tickets (null si no aplica).
 export function diferencia(t: Turno): number | null {
-  if (!t.cierre_at || !t.tickets_n || t.monto_cierre === null) return null;
+  if (!t.cierre_at || !tuvoTickets(t) || t.monto_cierre === null) return null;
   return Math.round((t.monto_cierre - (t.tickets_suma ?? 0)) * 100) / 100;
 }
 
 // Hay diferencia si el total no coincide o, con cierre por tipo, si algún tipo no coincide (aunque se compensen entre sí).
 export function conDiferencia(t: Turno): boolean {
-  return !!diferencia(t) || (!!t.cierre_at && !!t.tickets_n && !!t.dif_tipos);
+  return !!diferencia(t) || (!!t.cierre_at && tuvoTickets(t) && !!t.dif_tipos);
 }
 
 export function estadoTurno(t: Turno, hoy: string, ahora: Date = new Date()): Estado {

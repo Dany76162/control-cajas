@@ -87,7 +87,7 @@ export async function datosInforme(mes: string): Promise<Informe> {
   const sucursales = [...sucs.values()].map(({ fechas, ...s }) => ({ ...s, dias: fechas.size, recaudado: redondo(s.recaudado), sumaDiferencias: redondo(s.sumaDiferencias) })).sort((a, b) => a.sucursal.localeCompare(b.sucursal));
 
   // Personal: empleados activos con sucursal, más cualquiera que haya trabajado en el mes.
-  const empleados = await q(`select u.id, u.nombre, u.dias, u.sucursal_id, coalesce(s.nombre, '') as sucursal, (u.creado_at at time zone 'America/Argentina/Buenos_Aires')::date::text as alta
+  const empleados = await q(`select u.id, u.nombre, u.dias, u.sucursal_id, u.activo, coalesce(s.nombre, '') as sucursal, (u.creado_at at time zone 'America/Argentina/Buenos_Aires')::date::text as alta
     from usuarios u left join sucursales s on s.id = u.sucursal_id
     where u.rol = 'cajero' and ((u.activo and u.sucursal_id is not null) or exists (select 1 from turnos t where t.usuario_id = u.id and t.fecha between $1 and $2))
     order by s.nombre nulls last, u.nombre`, [desde, hasta]);
@@ -99,14 +99,20 @@ export async function datosInforme(mes: string): Promise<Informe> {
   const vino = new Map<number, Set<string>>(), ms = new Map<number, number>();
   for (const t of turnos) {
     vino.set(t.usuario_id, (vino.get(t.usuario_id) ?? new Set<string>()).add(t.fecha));
-    if (t.cierre_at) ms.set(t.usuario_id, (ms.get(t.usuario_id) ?? 0) + (t.cierre_at.getTime() - t.presente_at.getTime()));
+    // Un turno cerrado otro día (olvido, o cierre desde la central) cuenta horas solo hasta el final de su propio día.
+    if (t.cierre_at) {
+      const finDia = new Date(`${t.fecha}T23:59:59-03:00`).getTime();
+      ms.set(t.usuario_id, (ms.get(t.usuario_id) ?? 0) + Math.max(0, Math.min(t.cierre_at.getTime(), finDia) - t.presente_at.getTime()));
+    }
   }
   const fechas: string[] = [];
   for (let d = new Date(desde + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= fin; d.setUTCDate(d.getUTCDate() + 1)) fechas.push(d.toISOString().slice(0, 10));
   const personal: FilaPersonal[] = empleados.map((e) => {
     const f: FilaPersonal = { id: e.id, nombre: e.nombre, sucursal: e.sucursal, debia: 0, trabajados: vino.get(e.id)?.size ?? 0, ausencias: 0, vacaciones: 0, medica: 0, otras: 0, feriados: 0, horas: Math.round((ms.get(e.id) ?? 0) / 360000) / 10 };
+    // A un empleado dado de baja no se le cuentan ausencias después de su último día trabajado.
+    const ultimo = e.activo ? null : [...(vino.get(e.id) ?? [])].sort().pop() ?? '';
     for (const dia of fechas) {
-      if (dia < e.alta) continue;
+      if (dia < e.alta || (ultimo !== null && dia > ultimo)) continue;
       const l = lics.find((x) => x.usuario_id === e.id && x.desde <= dia && x.hasta >= dia);
       if (l) { if (l.tipo === 'Vacaciones') f.vacaciones++; else if (l.tipo === 'Licencia médica') f.medica++; else f.otras++; continue; }
       if (!trabaja(e.dias, dia)) continue;
@@ -123,7 +129,7 @@ export async function datosInforme(mes: string): Promise<Informe> {
   const correcciones = (await q(`select k.creado_at as cuando, t.fecha::text as fecha, s.nombre as sucursal, c.numero as caja, u.nombre as cajero, k.campo, k.anterior, k.nuevo, k.motivo, a.nombre as quien
     from correcciones k join turnos t on t.id = k.turno_id join sucursales s on s.id = t.sucursal_id join usuarios u on u.id = t.usuario_id
     join usuarios a on a.id = k.usuario_id left join cajas c on c.id = t.caja_id where t.fecha between $1 and $2 order by k.creado_at`, [desde, hasta]))
-    .map((k) => ({ ...k, campo: CAMPOS[k.campo] ?? (k.campo.startsWith('cierre:') ? `Cierre de ${k.campo.slice(7)}` : k.campo) }));
+    .map((k) => ({ ...k, campo: CAMPOS[k.campo] ?? (k.campo.startsWith('cierre:') ? `Cierre de ${k.campo.slice(7)}` : k.campo.startsWith('boletas:') ? `Cantidad de boletas de ${k.campo.slice(8)}` : k.campo) }));
   const porTipo = await q<{ sucursal: string; tipo: string; n: number; suma: number }>(
     `select s.nombre as sucursal, coalesce(g.tipo, 'Sin tipo') as tipo, count(*)::int as n, sum(g.monto) as suma from cargas g join turnos t on t.id = g.turno_id
      join sucursales s on s.id = t.sucursal_id where g.anulada_at is null and t.fecha between $1 and $2 group by 1, 2 order by 1, 2`, [desde, hasta]);

@@ -122,3 +122,7 @@ Al cerrar la caja el cajero anota una sola vez cuántas boletas hizo de cada tip
 ## Avisos a la central cuando alguien marca presente
 
 En el Panel de la central hay un botón **Activar avisos**. Cada equipo (celular o computadora) que lo activa recibe una notificación con el nombre del empleado, la sucursal y la hora cada vez que alguien marca presente. En iPhone hay que agregar antes el sistema a la pantalla de inicio y abrirlo desde ese ícono. Las claves para firmar los avisos se generan solas en cada instalación. Prueba: `npm run prueba:avisos` (usa un servicio de avisos simulado).
+
+## Pruebas
+
+`npm run prueba` (reglas de montos, estados, fechas y vacaciones) y, con el sistema levantado y una base de prueba en `DATABASE_URL`: `prueba:flujo` (recorrido completo de cajero y central), `prueba:boletas`, `prueba:informe`, `prueba:usuarios`, `prueba:copias`, `prueba:avisos`, `prueba:app` y `prueba:instalar` (esta última contra una base vacía).

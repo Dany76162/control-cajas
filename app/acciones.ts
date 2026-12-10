@@ -26,6 +26,7 @@ import { getMarca, NOMBRE_APP } from '@/lib/marca';
 import { hacerCopia, enviarPendienteADrive, enviarFotosADrive, estadoDrive, probarDrive, urlDriveValida, VERSION_DRIVE } from '@/lib/copias';
 
 export type Resultado = { error?: string; ok?: string } | null;
+const CAMBIO_TIPOS = 'Los tipos de ticket cambiaron mientras tenías la pantalla abierta. Volvé a cargar la página y completá de nuevo.';
 const MONTO_INVALIDO = 'Escribí el monto en pesos, por ejemplo 850000 o 850.000,50.';
 
 async function sesion(rol: 'cajero' | 'central'): Promise<Usuario | null> {
@@ -172,7 +173,7 @@ export async function cargarConteo(_: Resultado, f: FormData): Promise<Resultado
   if (monto === null) return { error: MONTO_INVALIDO };
   const r = await pool.query(
     `update turnos set conteo_at = now(), monto_conteo = $2
-     where usuario_id = $1 and cierre_at is null and caja_id is not null and conteo_at is null`,
+     where usuario_id = $1 and cierre_at is null and caja_id is not null and conteo_at is null and fecha = ${HOY_SQL}`,
     [u.id, monto],
   );
   if (r.rowCount === 0) return { error: 'El conteo de este turno ya estaba cargado. Si hay un error, avisá a la central para que lo corrija.' };
@@ -195,6 +196,7 @@ export async function cerrarCaja(_: Resultado, f: FormData): Promise<Resultado> 
   let monto: number | null;
   if (porTipo) {
     for (const [i, x] of tipos.entries()) {
+      if (txt(f, `nombre_tipo_${i}`) !== x.tipo) return { error: CAMBIO_TIPOS };
       const m = parseMonto(txt(f, `monto_tipo_${i}`));
       if (m === null) return { error: `Escribí lo contado de ${x.tipo} en pesos (0 si no hubo), por ejemplo 850000 o 850.000,50.` };
       contados.push({ tipo: x.tipo, monto: m, suma: x.suma });
@@ -208,6 +210,7 @@ export async function cerrarCaja(_: Resultado, f: FormData): Promise<Resultado> 
   const cantidades: { tipo: string; cantidad: number }[] = [];
   if (cfg.pedir_cantidad)
     for (const [i, x] of (tipos.length ? tipos : [{ tipo: 'Sin tipo' }]).entries()) {
+      if (txt(f, `nombre_boletas_${i}`) !== x.tipo) return { error: CAMBIO_TIPOS };
       const crudo = txt(f, `boletas_tipo_${i}`), c = Number(crudo);
       if (!/^\d{1,6}$/.test(crudo)) return { error: `Escribí cuántas boletas hiciste${x.tipo === 'Sin tipo' ? '' : ` de ${x.tipo}`} (0 si no hubo). Solo el número.` };
       cantidades.push({ tipo: x.tipo, cantidad: c });
@@ -253,8 +256,9 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
   if (!u) return SIN_PERMISO;
   const monto = parseMonto(txt(f, 'monto'));
   if (monto === null || monto <= 0) return { error: MONTO_INVALIDO };
-  const [t] = await q(`select id from turnos where usuario_id = $1 and cierre_at is null and caja_id is not null`, [u.id]);
+  const [t] = await q(`select id, fecha < ${HOY_SQL} as viejo from turnos where usuario_id = $1 and cierre_at is null and caja_id is not null`, [u.id]);
   if (!t) return { error: 'No tenés una caja abierta.' };
+  if (t.viejo) return { error: 'Este turno quedó abierto de un día anterior. Cerralo y marcá presente de nuevo para cargar los tickets de hoy.' };
   const [{ n: cargados }] = await q(`select count(*)::int as n from cargas where turno_id = $1`, [t.id]);
   if (cargados >= 1000) return { error: 'Este turno ya tiene 1000 tickets cargados. Avisá a la central.' };
   const cfg = await getConfig();
@@ -271,7 +275,9 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
     await mkdir(/*turbopackIgnore: true*/ FOTOS_DIR, { recursive: true });
     await writeFile(join(/*turbopackIgnore: true*/ FOTOS_DIR, archivo), buf);
   } else if (cfg.foto_obligatoria) return { error: 'Sacale una foto al ticket para poder cargarlo.' };
-  await q(`insert into cargas (turno_id, monto, foto, tipo) values ($1, $2, $3, $4)`, [t.id, monto, archivo, tipo]);
+  // Solo entra si el turno sigue abierto (pudo cerrarse desde otra pestaña mientras subía la foto).
+  const puesta = await q(`insert into cargas (turno_id, monto, foto, tipo) select id, $2, $3, $4 from turnos where id = $1 and cierre_at is null returning id`, [t.id, monto, archivo, tipo]);
+  if (!puesta.length) return { error: 'La caja ya se cerró: el ticket no se cargó.' };
   const [s] = await q(`select count(*)::int as n, sum(monto) as suma from cargas where turno_id = $1 and anulada_at is null`, [t.id]);
   listo();
   return { ok: `Ticket${tipo ? ` de ${tipo}` : ''} de ${formatMonto(monto)} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
@@ -302,12 +308,14 @@ export async function guardarConfig(_: Resultado, f: FormData): Promise<Resultad
   if (!Number.isInteger(vdesde) || vdesde < 2000 || vdesde > 2100) return { error: 'El año desde el que se acumulan las vacaciones no es válido.' };
   const topeRaw = txt(f, 'vacaciones_tope'), tope = topeRaw === '' ? null : Number(topeRaw);
   if (tope !== null && (!Number.isInteger(tope) || tope < 0 || tope > 400)) return { error: 'El tope de días que pasan al año siguiente tiene que ser un número entero, o quedar vacío para no poner tope.' };
-  await q(`insert into config (clave, valor) values ('vacaciones_desde', $1), ('vacaciones_tope', $2), ('tipos_ticket', $3) on conflict (clave) do update set valor = excluded.valor`, [String(vdesde), tope === null ? '' : String(tope), leerTipos(txt(f, 'tipos_ticket')).join(', ')]);
-  // Pago por boleta de cada tipo: solo se guardan los de tipos que siguen existiendo.
-  const tiposNuevos = leerTipos(txt(f, 'tipos_ticket')), precios: Record<string, number> = {};
+  const tiposNuevos = leerTipos(txt(f, 'tipos_ticket'));
+  await q(`insert into config (clave, valor) values ('vacaciones_desde', $1), ('vacaciones_tope', $2), ('tipos_ticket', $3) on conflict (clave) do update set valor = excluded.valor`, [String(vdesde), tope === null ? '' : String(tope), tiposNuevos.join(', ')]);
+  // Pago por boleta de cada tipo. Los de tipos que se sacaron de la lista se conservan, para que el historial siga calculando lo que se pagó.
+  const precios: Record<string, number> = { ...(await getConfig()).precios };
   for (let i = 0; i < 8; i++) {
     const tipo = txt(f, `precio_tipo_${i}`), crudo = txt(f, `precio_${i}`);
-    if (!tipo || crudo === '' || !tiposNuevos.includes(tipo)) continue;
+    if (!tipo) continue;
+    if (crudo === '') { delete precios[tipo]; continue; }
     const p = parseMonto(crudo);
     if (p === null) return { error: `El pago por boleta de ${tipo} no es un monto válido.` };
     if (p > 0) precios[tipo] = p;
@@ -343,6 +351,17 @@ export async function guardarMarca(_: Resultado, f: FormData): Promise<Resultado
 }
 
 // ---------- Central: correcciones ----------
+// La central registra la salida de un turno que quedó abierto sin caja (el empleado marcó presente y no cerró).
+export async function cerrarPresencia(_: Resultado, f: FormData): Promise<Resultado> {
+  if (!(await sesion('central'))) return SIN_PERMISO;
+  const id = num(f, 'turno_id');
+  if (!id) return { error: 'Turno inválido.' };
+  const r = await pool.query(`update turnos set cierre_at = now() where id = $1 and cierre_at is null and caja_id is null`, [id]);
+  if (!r.rowCount) return { error: 'Ese turno ya estaba cerrado o tiene una caja abierta.' };
+  listo();
+  return { ok: 'Salida registrada.' };
+}
+
 export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultado> {
   const u = await sesion('central');
   if (!u) return SIN_PERMISO;
@@ -364,6 +383,7 @@ export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultad
   for (const [i, x] of tiposTurno.entries()) {
     const raw = txt(f, `cierre_tipo_${i}`);
     if (raw === '') continue;
+    if (txt(f, `nombre_tipo_${i}`) !== x.tipo) return { error: CAMBIO_TIPOS };
     const m = parseMonto(raw);
     if (m === null) return { error: MONTO_INVALIDO };
     if (m !== x.contado) cambiosTipo.push({ tipo: x.tipo, anterior: x.contado, nuevo: m });
@@ -374,6 +394,7 @@ export async function corregirTurno(_: Resultado, f: FormData): Promise<Resultad
   for (const [i, x] of (tiposTurno.length ? tiposTurno : [{ tipo: 'Sin tipo' }]).entries()) {
     const raw = txt(f, `boletas_tipo_${i}`);
     if (raw === '') continue;
+    if (txt(f, `nombre_boletas_${i}`) !== x.tipo) return { error: CAMBIO_TIPOS };
     if (!/^\d{1,6}$/.test(raw)) return { error: 'La cantidad de boletas tiene que ser un número entero.' };
     if (Number(raw) !== (declaradas[x.tipo] ?? null)) cambiosBoletas.push({ tipo: x.tipo, anterior: declaradas[x.tipo] ?? null, nuevo: Number(raw) });
   }

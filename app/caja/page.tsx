@@ -127,6 +127,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
                     <p className="ayuda">Contá por separado lo de cada tipo, sin el cambio inicial. Si de alguno no hubo, poné 0.</p>
                     {cierre.map((x, i) => (
                       <label key={x.tipo} htmlFor={`monto-cierre-${i}`}>Contado de {x.tipo} ($){hay && <span className="tenue"> · tus tickets suman {formatMonto(x.suma)}</span>}
+                        <input type="hidden" name={`nombre_tipo_${i}`} value={x.tipo} /><input type="hidden" name={`nombre_boletas_${i}`} value={x.tipo} />
                         <input id={`monto-cierre-${i}`} name={`monto_tipo_${i}`} inputMode="decimal" autoComplete="off" placeholder="Ej.: 850000" required />
                         {cfg.pedir_cantidad && <><span>Cantidad de boletas de {x.tipo} en el día</span>
                           <input id={`boletas-cierre-${i}`} name={`boletas_tipo_${i}`} inputMode="numeric" autoComplete="off" placeholder="Ej.: 120" required /></>}
@@ -136,7 +137,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
                 : <>
                     <label htmlFor="monto-cierre">Total recaudado contado en caja, sin el cambio inicial ($)<input id="monto-cierre" name="monto" inputMode="decimal" autoComplete="off" placeholder="Ej.: 1650000" required /></label>
                     {hay && <p className="ayuda">Tiene que coincidir con la suma de tus tickets: {formatMonto(t.tickets_suma)}.</p>}
-                    {cfg.pedir_cantidad && <label htmlFor="boletas-cierre-0">Cantidad de boletas{cierre.length === 1 ? ` de ${cierre[0].tipo}` : ''} que hiciste en el día<input id="boletas-cierre-0" name="boletas_tipo_0" inputMode="numeric" autoComplete="off" placeholder="Ej.: 120" required /></label>}
+                    {cfg.pedir_cantidad && <label htmlFor="boletas-cierre-0">Cantidad de boletas{cierre.length === 1 ? ` de ${cierre[0].tipo}` : ''} que hiciste en el día<input type="hidden" name="nombre_boletas_0" value={cierre[0]?.tipo ?? 'Sin tipo'} /><input id="boletas-cierre-0" name="boletas_tipo_0" inputMode="numeric" autoComplete="off" placeholder="Ej.: 120" required /></label>}
                   </>}
               <label htmlFor="confirmo" className="check"><input id="confirmo" name="confirmo" type="checkbox" /> Confirmo el cierre. Después solo la central puede corregirlo.</label>
               {hay && <label htmlFor="con_diferencia" className="check"><input id="con_diferencia" name="con_diferencia" type="checkbox" /> Cierro con diferencia (el contado no coincide con los tickets)</label>}
@@ -194,7 +195,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
               <table className="asist boletas" id="boletas-mes">
                 <thead><tr><th>Tipo</th><th className="num">1 al 15</th><th className="num">16 al fin</th><th className="num">Mes</th></tr></thead>
                 <tbody>
-                  {tiposMes.filter((t) => de(bMes, t).n > 0).map((t) => (
+                  {tiposMes.filter((t) => de(bMes, t).n > 0 || de(bMes, t).suma > 0).map((t) => (
                     <tr key={t}><td>{t}<br /><span className="tenue">{formatMonto(de(bMes, t).suma)}</span></td><td className="num">{de(bQ1, t).n}</td><td className="num">{de(bQ2, t).n}</td><td className="num"><b>{de(bMes, t).n}</b></td></tr>
                   ))}
                   <tr className="total"><td><b>Total</b><br /><b>{formatMonto(de(bMes).suma)}</b></td><td className="num"><b>{de(bQ1).n}</b></td><td className="num"><b>{de(bQ2).n}</b></td><td className="num"><b>{de(bMes).n}</b></td></tr>

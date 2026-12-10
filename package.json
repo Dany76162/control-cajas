@@ -15,7 +15,8 @@
     "prueba:usuarios": "node pruebas/usuarios.mjs",
     "prueba:instalar": "node pruebas/instalar.mjs",
     "prueba:flujo": "node pruebas/flujo.mjs",
-    "prueba:avisos": "node pruebas/avisos.mjs"
+    "prueba:avisos": "node pruebas/avisos.mjs",
+    "prueba:boletas": "tsx pruebas/boletas.test.ts"
   },
   "dependencies": {
     "archiver": "^8.0.0",

@@ -6,7 +6,7 @@ import { hora, hoyAR, fechaCorta, diaHora } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { estadoTurno, diferencia, type Turno } from '@/lib/estado';
 import { FormAccion } from '@/componentes/FormAccion';
-import { corregirTurno, anularTicket } from '../../../acciones';
+import { corregirTurno, cerrarPresencia, anularTicket } from '../../../acciones';
 
 const NOMBRES: Record<string, string> = { monto_inicial: 'Cambio inicial', monto_conteo: 'Conteo del mediodía', monto_cierre: 'Total de cierre' };
 
@@ -76,6 +76,17 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
           </ul>
         </section>
       )}
+      {!t.caja_id && !t.cierre_at && (
+        <section className="panel">
+          <h2 className="ph">Registrar la salida</h2>
+          <div className="pad">
+            <FormAccion accion={cerrarPresencia} boton="Registrar salida ahora">
+              <input type="hidden" name="turno_id" value={t.id} />
+              <p className="ayuda">El empleado marcó presente y no registró la salida. Con esto el turno queda cerrado con la hora actual.</p>
+            </FormAccion>
+          </div>
+        </section>
+      )}
       {t.caja_id && (
         <section className="panel">
           <h2 className="ph">{t.cierre_at ? 'Corregir montos' : 'Corregir montos o cerrar el turno'}</h2>
@@ -86,9 +97,9 @@ export default async function TurnoDetalle({ params }: { params: Promise<{ id: s
               <label htmlFor="monto_inicial">Cambio inicial ($)<input id="monto_inicial" name="monto_inicial" inputMode="decimal" autoComplete="off" placeholder={formatMonto(t.monto_inicial)} /></label>
               <label htmlFor="monto_conteo">Conteo del mediodía ($)<input id="monto_conteo" name="monto_conteo" inputMode="decimal" autoComplete="off" placeholder={formatMonto(t.monto_conteo)} /></label>
               {usaTipos
-                ? cierre.map((x, i) => <label key={x.tipo} htmlFor={`cierre_tipo_${i}`}>Contado al cierre de {x.tipo} ($)<input id={`cierre_tipo_${i}`} name={`cierre_tipo_${i}`} inputMode="decimal" autoComplete="off" placeholder={x.contado === null ? '' : formatMonto(x.contado)} /></label>)
+                ? cierre.map((x, i) => <label key={x.tipo} htmlFor={`cierre_tipo_${i}`}>Contado al cierre de {x.tipo} ($)<input type="hidden" name={`nombre_tipo_${i}`} value={x.tipo} /><input id={`cierre_tipo_${i}`} name={`cierre_tipo_${i}`} inputMode="decimal" autoComplete="off" placeholder={x.contado === null ? '' : formatMonto(x.contado)} /></label>)
                 : <label htmlFor="monto_cierre">Total de cierre ($)<input id="monto_cierre" name="monto_cierre" inputMode="decimal" autoComplete="off" placeholder={formatMonto(t.monto_cierre)} /></label>}
-              {(pideCantidad || Object.keys(declaradas).length > 0) && tiposBoletas.map((tp, i) => <label key={`b${tp}`} htmlFor={`boletas_tipo_${i}`}>Cantidad de boletas{tp === 'Sin tipo' ? '' : ` de ${tp}`}<input id={`boletas_tipo_${i}`} name={`boletas_tipo_${i}`} inputMode="numeric" autoComplete="off" placeholder={declaradas[tp] === undefined ? '' : String(declaradas[tp])} /></label>)}
+              {(pideCantidad || Object.keys(declaradas).length > 0) && tiposBoletas.map((tp, i) => <label key={`b${tp}`} htmlFor={`boletas_tipo_${i}`}>Cantidad de boletas{tp === 'Sin tipo' ? '' : ` de ${tp}`}<input type="hidden" name={`nombre_boletas_${i}`} value={tp} /><input id={`boletas_tipo_${i}`} name={`boletas_tipo_${i}`} inputMode="numeric" autoComplete="off" placeholder={declaradas[tp] === undefined ? '' : String(declaradas[tp])} /></label>)}
               <label htmlFor="motivo">Motivo<input id="motivo" name="motivo" required minLength={5} placeholder="Ej.: el cajero cargó un cero de más" /></label>
             </FormAccion>
           </div>
