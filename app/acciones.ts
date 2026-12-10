@@ -33,26 +33,30 @@ async function sesion(rol: 'cajero' | 'central'): Promise<Usuario | null> {
   return u && u.rol === rol ? u : null;
 }
 const SIN_PERMISO: Resultado = { error: 'Tu sesión venció o no tenés permiso. Volvé a ingresar.' };
-const txt = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
+const txt = (f: FormData, k: string) => String(f.get(k) ?? '').trim().slice(0, 4000);
 const num = (f: FormData, k: string) => { const n = Number(f.get(k)); return Number.isInteger(n) && n > 0 ? n : null; };
 function listo() { revalidatePath('/', 'layout'); }
 
 // ---------- Ingreso ----------
+// Freno a los intentos de adivinar la contraseña: 5 fallos por usuario y equipo (IP) cada 5 minutos.
+// Va por IP para que un tercero no pueda dejar afuera al dueño fallando a propósito con su usuario.
 const intentos = new Map<string, { n: number; hasta: number }>();
 
 export async function ingresar(_: Resultado, f: FormData): Promise<Resultado> {
   const usuario = txt(f, 'usuario').toLowerCase(), pass = String(f.get('password') ?? '');
   if (!usuario || !pass) return { error: 'Completá usuario y contraseña.' };
-  const i = intentos.get(usuario);
-  if (i && i.n >= 5 && i.hasta > Date.now()) return { error: 'Demasiados intentos fallidos. Esperá 5 minutos y probá de nuevo.' };
+  if (!/^[a-z0-9._@+-]{1,60}$/.test(usuario) || pass.length > 200) return { error: 'Usuario o contraseña incorrectos.' };
+  const ip = ((await headers()).get('x-forwarded-for') ?? '').split(',')[0].trim().slice(0, 60);
+  const clave = `${usuario}|${ip}`, ahora = Date.now();
+  if (intentos.size > 5000) for (const [k, v] of intentos) if (v.hasta <= ahora) intentos.delete(k);
+  const i = intentos.get(clave);
+  if (i && i.n >= 5 && i.hasta > ahora) return { error: 'Demasiados intentos fallidos. Esperá 5 minutos y probá de nuevo.' };
+  // El intento se cuenta antes de verificar, así varios pedidos a la vez no esquivan el límite.
+  intentos.set(clave, { n: i && i.hasta > ahora ? i.n + 1 : 1, hasta: ahora + 5 * 60_000 });
   const [u] = await q(`select id, password_hash from usuarios where usuario = $1 and activo`, [usuario]);
   const bien = await bcrypt.compare(pass, u?.password_hash ?? '$2b$10$0000000000000000000000000000000000000000000000000000.');
-  if (!u || !bien) {
-    const n = i && i.hasta > Date.now() ? i.n + 1 : 1;
-    intentos.set(usuario, { n, hasta: Date.now() + 5 * 60_000 });
-    return { error: 'Usuario o contraseña incorrectos.' };
-  }
-  intentos.delete(usuario);
+  if (!u || !bien) return { error: 'Usuario o contraseña incorrectos.' };
+  intentos.delete(clave);
   await crearSesion(u.id);
   redirect('/');
 }
@@ -91,6 +95,8 @@ export async function marcarPresente(_: Resultado, f: FormData): Promise<Resulta
     if (e.sucursal_id !== suc) return { error: `Este equipo está habilitado para ${e.sucursal}. Solo se puede marcar presente en esa sucursal.` };
     await q(`update equipos set ultimo_uso_at = now() where id = $1`, [e.id]);
   }
+  const [{ n: deHoy }] = await q(`select count(*)::int as n from turnos where usuario_id = $1 and fecha = ${HOY_SQL}`, [u.id]);
+  if (deHoy >= 8) return { error: 'Ya marcaste presente muchas veces hoy. Avisá a la central.' };
   try {
     await q(`insert into turnos (fecha, usuario_id, sucursal_id) values (${HOY_SQL}, $1, $2)`, [u.id, suc]);
   } catch (e: any) {
@@ -110,7 +116,8 @@ export async function guardarAviso(texto: string): Promise<Resultado> {
   let s: any;
   try { s = JSON.parse(texto); } catch { return { error: 'No se pudieron activar los avisos en este equipo.' }; }
   const endpoint = String(s?.endpoint ?? ''), p256dh = String(s?.keys?.p256dh ?? ''), auth = String(s?.keys?.auth ?? '');
-  const valido = /^https:\/\/[^\s]{10,1000}$/.test(endpoint) || (process.env.COOKIE_INSEGURA === '1' && /^http:\/\/localhost[:/]/.test(endpoint));
+  // Solo los servicios de avisos de los navegadores (Chrome/Android, Firefox, Edge/Windows, Safari/iPhone).
+  const valido = /^https:\/\/(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com|[a-z0-9.-]+\.push\.apple\.com)\/[^\s]{10,1000}$/.test(endpoint) || (process.env.COOKIE_INSEGURA === '1' && /^http:\/\/localhost[:/]/.test(endpoint));
   if (!valido || !/^[\w-]{20,200}=*$/.test(p256dh) || !/^[\w-]{10,100}=*$/.test(auth)) return { error: 'No se pudieron activar los avisos en este equipo.' };
   await q(`insert into push_subs (usuario_id, endpoint, p256dh, auth) values ($1, $2, $3, $4)
     on conflict (endpoint) do update set usuario_id = excluded.usuario_id, p256dh = excluded.p256dh, auth = excluded.auth`, [u.id, endpoint, p256dh, auth]);
@@ -248,6 +255,8 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
   if (monto === null || monto <= 0) return { error: MONTO_INVALIDO };
   const [t] = await q(`select id from turnos where usuario_id = $1 and cierre_at is null and caja_id is not null`, [u.id]);
   if (!t) return { error: 'No tenés una caja abierta.' };
+  const [{ n: cargados }] = await q(`select count(*)::int as n from cargas where turno_id = $1`, [t.id]);
+  if (cargados >= 1000) return { error: 'Este turno ya tiene 1000 tickets cargados. Avisá a la central.' };
   const cfg = await getConfig();
   let tipo: string | null = txt(f, 'tipo') || null;
   if (cfg.tipos_ticket.length === 1) tipo = cfg.tipos_ticket[0];
@@ -273,7 +282,7 @@ export async function anularTicket(_: Resultado, f: FormData): Promise<Resultado
   if (!u) return SIN_PERMISO;
   const id = num(f, 'carga_id'), motivo = txt(f, 'motivo');
   if (!id) return { error: 'Ticket inválido.' };
-  if (motivo.length < 5) return { error: 'Escribí por qué lo anulás (5 caracteres o más).' };
+  if (motivo.length < 5 || motivo.length > 300) return { error: 'Escribí por qué lo anulás (entre 5 y 300 caracteres).' };
   // El cajero solo anula tickets propios con el turno abierto; la central, cualquiera.
   const r = await pool.query(
     `update cargas g set anulada_at = now(), anulada_motivo = $2, anulada_por = $3 from turnos t
@@ -477,7 +486,9 @@ export async function guardarUsuario(_: Resultado, f: FormData): Promise<Resulta
       if (id === yo.id && (!activo || rol !== 'central')) return { error: 'No podés darte de baja ni sacarte el rol de central a vos mismo.' };
       await q(`update usuarios set nombre=$2, rol=$3, sucursal_id=$4, activo=$5, caja_id=$6, telefono=$7, dias=$8, fecha_ingreso=$9, vacaciones_dias=$10, vacaciones_inicial=$11, vacaciones_tope=$12, vacaciones_sin_tope=$13 where id=$1`, [id, nombre, rol, rol === 'cajero' ? suc : null, activo, caja, telefono, dias, ingreso, vac, inicial, topeEmp, sinTope]);
       if (pass) await q(`update usuarios set password_hash=$2 where id=$1`, [id, await bcrypt.hash(pass, 10)]);
-      if (!activo || pass) await q(`delete from sesiones where usuario_id = $1 and usuario_id <> $2`, [id, yo.id]);
+      if (pass) await q(`delete from invitaciones where usuario_id = $1`, [id]); // un enlace de acceso anterior ya no debe servir
+      if (!activo || pass) await q(`delete from sesiones where usuario_id = $1`, [id]);
+      if (pass && id === yo.id) await crearSesion(id); // al cambiar la propia contraseña se cierran las demás sesiones y sigue esta
       listo();
       return { ok: 'Usuario guardado.' };
     }

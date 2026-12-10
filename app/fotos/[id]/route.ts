@@ -13,7 +13,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!c?.foto || (u.rol !== 'central' && c.usuario_id !== u.id)) return new Response('No encontrada', { status: 404 });
   try {
     const buf = await readFile(join(/*turbopackIgnore: true*/ FOTOS_DIR, c.foto));
-    return new Response(new Uint8Array(buf), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' } });
+    return new Response(new Uint8Array(buf), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-cache' } });
   } catch {
     return new Response('No encontrada', { status: 404 });
   }
