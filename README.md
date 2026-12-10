@@ -118,3 +118,7 @@ Cuando hay más de un tipo de ticket (por ejemplo Pago Fácil y Western Union), 
 ## Boletas por empleado
 
 Al cerrar la caja el cajero anota una sola vez cuántas boletas hizo de cada tipo (se puede apagar en Administración); la central puede corregir esa cantidad desde el detalle del turno. Cada cajero ve en su pantalla (sección "Tus boletas") el total de hoy y cuántas boletas cargó en el mes, por tipo y por quincena. La central tiene la pantalla **Boletas**, con la cantidad de cada empleado por tipo en el período que elija (hay atajos por quincena y por mes). Si en Administración se carga el pago por boleta de cada tipo, la pantalla y la hoja "Boletas por empleado" del Excel calculan cuánto pagarle a cada uno. Para sumar un tipo nuevo (por ejemplo "Envíos por QR"), agregarlo en Administración → Tipos de ticket.
+
+## Avisos a la central cuando alguien marca presente
+
+En el Panel de la central hay un botón **Activar avisos**. Cada equipo (celular o computadora) que lo activa recibe una notificación con el nombre del empleado, la sucursal y la hora cada vez que alguien marca presente. En iPhone hay que agregar antes el sistema a la pantalla de inicio y abrirlo desde ese ícono. Las claves para firmar los avisos se generan solas en cada instalación. Prueba: `npm run prueba:avisos` (usa un servicio de avisos simulado).

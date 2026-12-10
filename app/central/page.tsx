@@ -2,6 +2,9 @@ import Link from 'next/link';
 import { exigir } from '@/lib/auth';
 import { q, TICKETS_SQL, ticketsPorTipo } from '@/lib/db';
 import { Actualizar } from '@/componentes/Actualizar';
+import { Avisos } from '@/componentes/Avisos';
+import { clavesPush } from '@/lib/push';
+import { guardarAviso, quitarAviso, probarAviso } from '../acciones';
 import { hora, hoyAR, fechaCorta, fechaLarga, esFecha } from '@/lib/fecha';
 import { formatMonto } from '@/lib/monto';
 import { estadoTurno, recaudado, type Turno } from '@/lib/estado';
@@ -38,6 +41,7 @@ export default async function Central({ searchParams }: { searchParams: Promise<
   return (
     <div className="col">
       {esHoy && <Actualizar segundos={20} />}
+      {esHoy && <Avisos clave={(await clavesPush()).publica} guardar={guardarAviso} quitar={quitarAviso} probar={probarAviso} />}
       <div className="fila-titulo">
         <div>
           <h1>Panel de la central</h1>

@@ -14,7 +14,8 @@
     "prueba:copias": "node pruebas/copias.mjs",
     "prueba:usuarios": "node pruebas/usuarios.mjs",
     "prueba:instalar": "node pruebas/instalar.mjs",
-    "prueba:flujo": "node pruebas/flujo.mjs"
+    "prueba:flujo": "node pruebas/flujo.mjs",
+    "prueba:avisos": "node pruebas/avisos.mjs"
   },
   "dependencies": {
     "archiver": "^8.0.0",
@@ -23,7 +24,8 @@
     "next": "16.5.0",
     "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/archiver": "^8.0.0",
@@ -31,6 +33,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/web-push": "^3.6.4",
     "tsx": "^4.23.15",
     "typescript": "^5"
   },

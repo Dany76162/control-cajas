@@ -166,3 +166,12 @@ create table if not exists boletas_turno (
   cantidad int not null check (cantidad >= 0),
   primary key (turno_id, tipo)
 );
+-- Avisos al teléfono o la computadora de la central (notificaciones push): un registro por equipo que los activó.
+create table if not exists push_subs (
+  id serial primary key,
+  usuario_id int not null references usuarios(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  creado_at timestamptz not null default now()
+);

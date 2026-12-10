@@ -154,3 +154,5 @@ table.asist.boletas th,table.asist.boletas td{padding:8px 10px}
 table.asist.boletas tr.total td{border-top:2px solid var(--line);background:var(--accent-soft)}
 #boletas-mes th,#boletas-mes td{padding:8px 6px;white-space:normal}
 #boletas-mes th:first-child,#boletas-mes td:first-child{padding-left:8px}
+.avisos{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.avisos .ayuda{margin:0}

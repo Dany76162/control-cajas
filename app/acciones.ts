@@ -2,6 +2,9 @@
 
 import bcrypt from 'bcryptjs';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
+import { avisarCentral } from '@/lib/push';
+import { hora } from '@/lib/fecha';
 import { headers } from 'next/headers';
 import { createHash } from 'crypto';
 import { normalizarTelefono } from '@/lib/telefono';
@@ -80,7 +83,7 @@ export async function marcarPresente(_: Resultado, f: FormData): Promise<Resulta
   const u = await sesion('cajero');
   if (!u) return SIN_PERMISO;
   const suc = num(f, 'sucursal_id');
-  const [s] = await q(`select id from sucursales where id = $1 and activa`, [suc]);
+  const [s] = await q(`select id, nombre from sucursales where id = $1 and activa`, [suc]);
   if (!s) return { error: 'Elegí la sucursal donde estás trabajando.' };
   if ((await getConfig()).presente_restringido) {
     const e = await equipoActual();
@@ -94,8 +97,38 @@ export async function marcarPresente(_: Resultado, f: FormData): Promise<Resulta
     if (e.code === '23505') return { error: 'Ya tenés un turno abierto. Cerralo antes de empezar otro.' };
     throw e;
   }
+  // Aviso a los equipos de la central que lo activaron. Va después de responder, para no demorar al empleado.
+  after(() => avisarCentral(`${u.nombre} marcó presente`, `${s.nombre} · ${hora(new Date())} hs`, '/central/presentismo').catch(() => {}));
   listo();
   return null;
+}
+
+// ---------- Avisos a la central ----------
+export async function guardarAviso(texto: string): Promise<Resultado> {
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  let s: any;
+  try { s = JSON.parse(texto); } catch { return { error: 'No se pudieron activar los avisos en este equipo.' }; }
+  const endpoint = String(s?.endpoint ?? ''), p256dh = String(s?.keys?.p256dh ?? ''), auth = String(s?.keys?.auth ?? '');
+  const valido = /^https:\/\/[^\s]{10,1000}$/.test(endpoint) || (process.env.COOKIE_INSEGURA === '1' && /^http:\/\/localhost[:/]/.test(endpoint));
+  if (!valido || !/^[\w-]{20,200}=*$/.test(p256dh) || !/^[\w-]{10,100}=*$/.test(auth)) return { error: 'No se pudieron activar los avisos en este equipo.' };
+  await q(`insert into push_subs (usuario_id, endpoint, p256dh, auth) values ($1, $2, $3, $4)
+    on conflict (endpoint) do update set usuario_id = excluded.usuario_id, p256dh = excluded.p256dh, auth = excluded.auth`, [u.id, endpoint, p256dh, auth]);
+  const h = await headers(), host = h.get('x-forwarded-host') ?? h.get('host');
+  if (host) await q(`insert into config (clave, valor) values ('push_origen', $1) on conflict (clave) do update set valor = excluded.valor`, [`https://${host}`]);
+  return { ok: 'Listo: este equipo va a recibir un aviso cada vez que alguien marque presente.' };
+}
+export async function quitarAviso(endpoint: string): Promise<Resultado> {
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  await q(`delete from push_subs where endpoint = $1 and usuario_id = $2`, [String(endpoint), u.id]);
+  return null;
+}
+export async function probarAviso(): Promise<Resultado> {
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  const n = await avisarCentral('Aviso de prueba', 'Así te va a llegar cuando un empleado marque presente.', '/central/presentismo', u.id);
+  return n ? { ok: 'Aviso enviado. Tiene que aparecer en unos segundos.' } : { error: 'No se pudo enviar el aviso. Desactivá y volvé a activar los avisos en este equipo.' };
 }
 
 export async function abrirCaja(_: Resultado, f: FormData): Promise<Resultado> {
