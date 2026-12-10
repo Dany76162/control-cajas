@@ -11,6 +11,7 @@ import { mostrarTelefono } from '@/lib/telefono';
 import { randomBytes } from 'crypto';
 import { SIN_VOLUMEN, listarCopias, estadoDrive, codigoDrive, fotosPendientes, COPIAS_A_CONSERVAR, CARPETA_DRIVE, VERSION_DRIVE } from '@/lib/copias';
 import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo, copiaAhora, guardarDrive } from '../../acciones';
+import { Clave } from '@/componentes/Clave';
 
 export default async function Admin() {
   await exigir('central');
@@ -131,7 +132,7 @@ export default async function Admin() {
                 <label htmlFor={`uk${u.id}`}>Tope propio de días que pasan al año siguiente (vacío: el general)<input id={`uk${u.id}`} name="vacaciones_tope" type="number" min={0} max={400} defaultValue={u.vacaciones_tope ?? ''} /></label>
                 <label htmlFor={`ux${u.id}`} className="check"><input id={`ux${u.id}`} name="vacaciones_sin_tope" type="checkbox" defaultChecked={u.vacaciones_sin_tope} /> Sin tope de vacaciones para este empleado</label>
                 <label htmlFor={`ut${u.id}`}>Celular con WhatsApp<input id={`ut${u.id}`} name="telefono" inputMode="tel" defaultValue={mostrarTelefono(u.telefono)} placeholder="11 5555-1234" /></label>
-                <label htmlFor={`up${u.id}`}>Contraseña nueva (opcional)<input id={`up${u.id}`} name="password" type="password" autoComplete="new-password" minLength={8} /></label>
+                <label htmlFor={`up${u.id}`}>Contraseña nueva (opcional)<Clave id={`up${u.id}`} name="password" autoComplete="new-password" minLength={8} /></label>
                 <label htmlFor={`ua${u.id}`} className="check"><input id={`ua${u.id}`} name="activo" type="checkbox" defaultChecked={u.activo} /> Activo</label>
               </FormAccion>
               {u.activo && u.telefono && <BotonWhatsApp accion={generarAcceso} usuarioId={u.id} />}
@@ -150,7 +151,7 @@ export default async function Admin() {
               <label htmlFor="uk-nuevo">Tope propio de días que pasan al año siguiente (vacío: el general)<input id="uk-nuevo" name="vacaciones_tope" type="number" min={0} max={400} /></label>
               <label htmlFor="ux-nuevo" className="check"><input id="ux-nuevo" name="vacaciones_sin_tope" type="checkbox" /> Sin tope de vacaciones para este empleado</label>
               <label htmlFor="ut-nuevo">Celular con WhatsApp<input id="ut-nuevo" name="telefono" inputMode="tel" placeholder="11 5555-1234" /></label>
-              <label htmlFor="up-nuevo">Contraseña (vacía si le mandás el acceso por WhatsApp)<input id="up-nuevo" name="password" type="password" autoComplete="new-password" minLength={8} /></label>
+              <label htmlFor="up-nuevo">Contraseña (vacía si le mandás el acceso por WhatsApp)<Clave id="up-nuevo" name="password" autoComplete="new-password" minLength={8} /></label>
               <label htmlFor="ur-nuevo">Rol<select id="ur-nuevo" name="rol" defaultValue="cajero"><option value="cajero">Cajero</option><option value="central">Central</option></select></label>
               <label htmlFor="uc-nuevo">Caja asignada<select id="uc-nuevo" name="caja_id" defaultValue=""><option value="">Sin caja fija (elige al abrir)</option>{opcionesCaja}</select></label>
               <label htmlFor="us-nuevo">Sucursal habitual, si no tiene caja fija<select id="us-nuevo" name="sucursal_id" defaultValue=""><option value="">Ninguna</option>{opciones}</select></label>

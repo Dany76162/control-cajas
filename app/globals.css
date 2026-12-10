@@ -156,3 +156,7 @@ table.asist.boletas tr.total td{border-top:2px solid var(--line);background:var(
 #boletas-mes th:first-child,#boletas-mes td:first-child{padding-left:8px}
 .avisos{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
 .avisos .ayuda{margin:0}
+.clave{position:relative;display:block}
+.clave input{width:100%;padding-right:52px}
+.clave .ojo{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:22px;line-height:1;padding:8px 10px;cursor:pointer;border-radius:6px}
+.clave .ojo:focus-visible{outline:2px solid var(--accent)}

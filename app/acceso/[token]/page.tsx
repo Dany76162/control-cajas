@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { q } from '@/lib/db';
 import { FormAccion } from '@/componentes/FormAccion';
 import { activarAcceso } from '../../acciones';
+import { Clave } from '@/componentes/Clave';
 
 export default async function Acceso({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -22,8 +23,8 @@ export default async function Acceso({ params }: { params: Promise<{ token: stri
       <p>Tu usuario es <b>{u.usuario}</b>. Elegí una contraseña para ingresar.</p>
       <FormAccion accion={activarAcceso} boton="Guardar e ingresar">
         <input type="hidden" name="token" value={token} />
-        <label htmlFor="password">Contraseña (8 caracteres o más)<input id="password" name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
-        <label htmlFor="password2">Repetí la contraseña<input id="password2" name="password2" type="password" autoComplete="new-password" minLength={8} required /></label>
+        <label htmlFor="password">Contraseña (8 caracteres o más)<Clave id="password" name="password" autoComplete="new-password" minLength={8} required /></label>
+        <label htmlFor="password2">Repetí la contraseña<Clave id="password2" name="password2" autoComplete="new-password" minLength={8} required /></label>
       </FormAccion>
     </section>
   );

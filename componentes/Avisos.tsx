@@ -49,6 +49,7 @@ export function Avisos({ clave, guardar, quitar, probar }: { clave: string; guar
       {estado === 'activo' && <><span>🔔 Avisos de presente activados en este equipo.</span>
         <button type="button" className="btn sec chico" disabled={ocupado} onClick={hacer(async () => setMsg(await probar()))}>Enviar aviso de prueba</button>
         <button type="button" className="btn sec chico" disabled={ocupado} onClick={desactivar}>Desactivar</button></>}
+      {estado === 'activo' && <p className="ayuda" style={{ flexBasis: '100%' }}>¿Llega sin sonido? En el teléfono: Ajustes → Notificaciones → buscá esta app (o Chrome) → elegí «Con sonido» o «Alertas». El modo silencio o «No molestar» también los calla.</p>}
       {msg?.error && <span className="err" role="alert">{msg.error}</span>}
       {msg?.ok && <span className="okmsg" role="status">{msg.ok}</span>}
     </div>
