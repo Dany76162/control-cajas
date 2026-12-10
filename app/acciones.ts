@@ -11,11 +11,11 @@ import { normalizarTelefono } from '@/lib/telefono';
 import { cookies } from 'next/headers';
 import { TIPOS_LICENCIA } from '@/lib/licencias';
 import { anioVacaciones } from '@/lib/vacaciones';
-import { esFecha } from '@/lib/fecha';
+import { esFecha, hoyAR } from '@/lib/fecha';
 import { COOKIE_EQUIPO, hashEquipo, equipoActual } from '@/lib/equipo';
 import { revalidatePath } from 'next/cache';
 import { randomBytes } from 'crypto';
-import { mkdir, writeFile } from 'fs/promises';
+import { mkdir, writeFile, unlink } from 'fs/promises';
 import { join } from 'path';
 import { pool, q, HOY_SQL, getConfig, leerTipos, cierrePorTipo, boletasTurno } from '@/lib/db';
 import { FOTOS_DIR } from '@/lib/fotos';
@@ -281,6 +281,22 @@ export async function cargarTicket(_: Resultado, f: FormData): Promise<Resultado
   const [s] = await q(`select count(*)::int as n, sum(monto) as suma from cargas where turno_id = $1 and anulada_at is null`, [t.id]);
   listo();
   return { ok: `Ticket${tipo ? ` de ${tipo}` : ''} de ${formatMonto(monto)} cargado. Llevás ${s.n} ticket${s.n > 1 ? 's' : ''} por ${formatMonto(s.suma)}.` };
+}
+
+// La central borra las fotos de un día ya pasado para liberar espacio. Los tickets y sus montos no se tocan.
+export async function borrarFotosDia(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await getSesion();
+  if (!u || u.rol !== 'central') return SIN_PERMISO;
+  const fecha = txt(f, 'fecha');
+  if (!esFecha(fecha)) return { error: 'Fecha inválida.' };
+  if (fecha >= hoyAR()) return { error: 'Las fotos de hoy todavía no se pueden borrar. Probá mañana.' };
+  if (f.get('seguro') !== 'on') return { error: 'Tildá que ya descargaste la carpeta para poder borrar las fotos.' };
+  const filas = await q<{ id: number; foto: string }>(`select g.id, g.foto from cargas g join turnos t on t.id = g.turno_id where t.fecha = $1 and g.foto is not null`, [fecha]);
+  if (!filas.length) return { error: 'Ese día no tiene fotos guardadas.' };
+  await q(`update cargas set foto = null, foto_borrada_at = now() where id = any($1::int[])`, [filas.map((x) => x.id)]);
+  for (const x of filas) await unlink(join(/*turbopackIgnore: true*/ FOTOS_DIR, x.foto)).catch(() => {});
+  revalidatePath('/central/boletas');
+  return { ok: `Se borraron ${filas.length} foto${filas.length === 1 ? '' : 's'}. Los tickets y los montos siguen guardados.` };
 }
 
 export async function anularTicket(_: Resultado, f: FormData): Promise<Resultado> {

@@ -193,3 +193,9 @@ body.con-menu{padding-left:250px}
 body.con-menu .wrap{max-width:none;margin:0;padding:20px clamp(14px,2.2vw,40px) 48px}
 .form.config{padding-top:12px}
 .form.config .campos{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 18px;align-items:end}
+
+/* Carpetas por fecha en Boletas */
+.carpeta>summary{cursor:pointer}
+.acciones-carpeta{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:flex-start;padding:12px 0 4px}
+.acciones-carpeta .borrar summary{cursor:pointer;color:var(--crit);padding:6px 0}
+.carpeta .tickets li{padding-left:0;padding-right:0}

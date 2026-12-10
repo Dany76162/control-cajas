@@ -175,3 +175,6 @@ create table if not exists push_subs (
   auth text not null,
   creado_at timestamptz not null default now()
 );
+
+-- Fotos borradas a mano por la central para liberar espacio (los datos del ticket quedan).
+alter table cargas add column if not exists foto_borrada_at timestamptz;
