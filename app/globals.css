@@ -199,3 +199,4 @@ body.con-menu .wrap{max-width:none;margin:0;padding:20px clamp(14px,2.2vw,40px) 
 .acciones-carpeta{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:flex-start;padding:12px 0 4px}
 .acciones-carpeta .borrar summary{cursor:pointer;color:var(--crit);padding:6px 0}
 .carpeta .tickets li{padding-left:0;padding-right:0}
+.carpeta.sucursal{margin-top:10px;background:var(--bg,transparent)}

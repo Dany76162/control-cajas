@@ -291,8 +291,9 @@ export async function borrarFotosDia(_: Resultado, f: FormData): Promise<Resulta
   if (!esFecha(fecha)) return { error: 'Fecha inválida.' };
   if (fecha >= hoyAR()) return { error: 'Las fotos de hoy todavía no se pueden borrar. Probá mañana.' };
   if (f.get('seguro') !== 'on') return { error: 'Tildá que ya descargaste la carpeta para poder borrar las fotos.' };
-  const filas = await q<{ id: number; foto: string }>(`select g.id, g.foto from cargas g join turnos t on t.id = g.turno_id where t.fecha = $1 and g.foto is not null`, [fecha]);
-  if (!filas.length) return { error: 'Ese día no tiene fotos guardadas.' };
+  const suc = num(f, 'sucursal_id') || null; // sin sucursal: todas las del día
+  const filas = await q<{ id: number; foto: string }>(`select g.id, g.foto from cargas g join turnos t on t.id = g.turno_id where t.fecha = $1 and g.foto is not null and ($2::int is null or t.sucursal_id = $2)`, [fecha, suc]);
+  if (!filas.length) return { error: 'No hay fotos guardadas para borrar.' };
   await q(`update cargas set foto = null, foto_borrada_at = now() where id = any($1::int[])`, [filas.map((x) => x.id)]);
   for (const x of filas) await unlink(join(/*turbopackIgnore: true*/ FOTOS_DIR, x.foto)).catch(() => {});
   revalidatePath('/central/boletas');

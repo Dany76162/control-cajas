@@ -17,8 +17,8 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
   const filas = await boletas(desde, hasta);
   const emp = boletasPorEmpleado(filas, cfg.precios);
   // Tickets del período, para ver la foto de cada uno debajo del empleado que lo cargó.
-  const tickets = await q(`select g.id, g.monto, g.tipo, g.foto, g.foto_borrada_at, g.creado_at, t.fecha::text as fecha, t.id as turno_id, t.usuario_id from cargas g join turnos t on t.id = g.turno_id
-    where g.anulada_at is null and t.fecha between $1 and $2 order by t.fecha desc, g.creado_at desc`, [desde, hasta]);
+  const tickets = await q(`select g.id, g.monto, g.tipo, g.foto, g.foto_borrada_at, g.creado_at, t.fecha::text as fecha, t.id as turno_id, t.usuario_id, t.sucursal_id, s.nombre as sucursal from cargas g join turnos t on t.id = g.turno_id join sucursales s on s.id = t.sucursal_id
+    where g.anulada_at is null and t.fecha between $1 and $2 order by t.fecha desc, s.nombre, g.creado_at desc`, [desde, hasta]);
   // Carpetas por fecha: los tickets y las fotos de cada día, y cuánto lugar ocupan.
   const esp = await espacioFotos();
   const dias = [...new Set(tickets.map((g) => g.fecha as string))];
@@ -75,50 +75,68 @@ export default async function Boletas({ searchParams }: { searchParams: Promise<
       </section>
       {dias.length > 0 && (
         <section className="panel" id="fotos-boletas">
-          <h2 className="ph">Carpetas por fecha</h2>
+          <h2 className="ph">Carpetas por fecha y sucursal</h2>
           <div className="pad col">
-            <p className="ayuda">Cada día tiene su carpeta con los tickets cargados y sus fotos. Podés descargarla a la computadora (baja el Excel del día y todas las fotos) y después, si hace falta lugar, borrar las fotos de ese día: los tickets y los montos quedan guardados igual.
+            <p className="ayuda">Cada día tiene su carpeta y, adentro, una carpeta por cada sucursal que cargó tickets. Podés descargar a la computadora el día entero o una sola sucursal (baja el Excel del día y las fotos) y después, si hace falta lugar, borrar esas fotos: los tickets y los montos quedan guardados igual.
               {' '}<b>Las fotos guardadas ocupan {tamano(esp.usado)}{esp.libre !== null && <> y quedan {tamano(esp.libre)} libres</>}.</b></p>
             {dias.map((dia) => {
               const delDia = tickets.filter((g) => g.fecha === dia);
-              const conFoto = delDia.filter((g) => g.foto);
-              const peso = conFoto.reduce((a, g) => a + (esp.tam.get(g.foto) ?? 0), 0);
-              const gente = [...new Set(delDia.map((g) => g.usuario_id as number))];
+              const sucs = [...new Map(delDia.map((g) => [g.sucursal_id as number, g.sucursal as string])).entries()];
+              const resumen = (lista: typeof tickets) => {
+                const cf = lista.filter((g) => g.foto);
+                return { n: lista.length, fotos: cf.length, peso: cf.reduce((a, g) => a + (esp.tam.get(g.foto) ?? 0), 0) };
+              };
+              const texto = (r: { n: number; fotos: number; peso: number }) => <>{r.n} ticket{r.n === 1 ? '' : 's'} · {r.fotos} foto{r.fotos === 1 ? '' : 's'}{r.fotos > 0 && <> · {tamano(r.peso)}</>}</>;
+              const acciones = (r: { fotos: number }, suc: number | null, deQue: string) => (
+                <div className="acciones-carpeta">
+                  <a className="btn sec chico" href={`/central/descargar?fecha=${dia}${suc ? `&sucursal=${suc}` : ''}`}>Descargar {deQue}</a>
+                  {r.fotos > 0 && dia < hoy && (
+                    <details className="borrar">
+                      <summary>Borrar las fotos de {deQue}</summary>
+                      <FormAccion accion={borrarFotosDia} boton={`Borrar ${r.fotos} foto${r.fotos === 1 ? '' : 's'}`} secundario>
+                        <input type="hidden" name="fecha" value={dia} />
+                        {suc && <input type="hidden" name="sucursal_id" value={suc} />}
+                        <label htmlFor={`seguro-${dia}-${suc ?? 0}`} className="check"><input id={`seguro-${dia}-${suc ?? 0}`} name="seguro" type="checkbox" required /> Ya descargué la carpeta. Entiendo que las fotos no se pueden recuperar.</label>
+                      </FormAccion>
+                    </details>
+                  )}
+                </div>
+              );
+              const rDia = resumen(delDia);
               return (
                 <details key={dia} className="item carpeta" open={dias.length === 1}>
-                  <summary><span aria-hidden="true">📁</span> <b>{fechaCorta(dia)}</b> · {delDia.length} ticket{delDia.length === 1 ? '' : 's'} · {conFoto.length} foto{conFoto.length === 1 ? '' : 's'}{conFoto.length > 0 && <> · {tamano(peso)}</>}</summary>
-                  <div className="acciones-carpeta">
-                    <a className="btn sec chico" href={`/central/descargar?fecha=${dia}`}>Descargar carpeta</a>
-                    {conFoto.length > 0 && dia < hoy && (
-                      <details className="borrar">
-                        <summary>Borrar las fotos de este día</summary>
-                        <FormAccion accion={borrarFotosDia} boton={`Borrar ${conFoto.length} foto${conFoto.length === 1 ? '' : 's'}`} secundario>
-                          <input type="hidden" name="fecha" value={dia} />
-                          <label htmlFor={`seguro-${dia}`} className="check"><input id={`seguro-${dia}`} name="seguro" type="checkbox" required /> Ya descargué la carpeta. Entiendo que las fotos no se pueden recuperar.</label>
-                        </FormAccion>
-                      </details>
-                    )}
-                  </div>
-                  {gente.map((uid) => (
-                    <div key={uid}>
-                      <h3>{nombreDe.get(uid) ?? 'Empleado'}</h3>
-                      <ul className="tickets">
-                        {delDia.filter((g) => g.usuario_id === uid).map((g) => (
-                          <li key={g.id}>
-                            {g.foto
-                              // eslint-disable-next-line @next/next/no-img-element
-                              ? <a href={`/fotos/${g.id}`} target="_blank" title="Ver la foto en grande"><img src={`/fotos/${g.id}`} alt="Foto del ticket" loading="lazy" /></a>
-                              : <span className="tenue">{g.foto_borrada_at ? 'Foto borrada' : 'Sin foto'}</span>}
-                            <span className="t">{hora(g.creado_at)}</span>
-                            <span className="m">{formatMonto(g.monto)}</span>
-                            {g.tipo && <span className="pill idle">{g.tipo}</span>}
-                            {g.foto && <a href={`/fotos/${g.id}`} target="_blank">Ver foto</a>}
-                            <a href={`/central/turno/${g.turno_id}`}>Ver turno</a>
-                          </li>
+                  <summary><span aria-hidden="true">📁</span> <b>{fechaCorta(dia)}</b> · {sucs.length} sucursal{sucs.length === 1 ? '' : 'es'} · {texto(rDia)}</summary>
+                  {acciones(rDia, null, 'todo el día')}
+                  {sucs.map(([sid, nombre]) => {
+                    const deSuc = delDia.filter((g) => g.sucursal_id === sid), r = resumen(deSuc);
+                    const gente = [...new Set(deSuc.map((g) => g.usuario_id as number))];
+                    return (
+                      <details key={sid} className="item carpeta sucursal" open={sucs.length === 1}>
+                        <summary><span aria-hidden="true">📂</span> <b>{nombre}</b> · {texto(r)}</summary>
+                        {acciones(r, sid, 'esta sucursal')}
+                        {gente.map((uid) => (
+                          <div key={uid}>
+                            <h3>{nombreDe.get(uid) ?? 'Empleado'}</h3>
+                            <ul className="tickets">
+                              {deSuc.filter((g) => g.usuario_id === uid).map((g) => (
+                                <li key={g.id}>
+                                  {g.foto
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    ? <a href={`/fotos/${g.id}`} target="_blank" title="Ver la foto en grande"><img src={`/fotos/${g.id}`} alt="Foto del ticket" loading="lazy" /></a>
+                                    : <span className="tenue">{g.foto_borrada_at ? 'Foto borrada' : 'Sin foto'}</span>}
+                                  <span className="t">{hora(g.creado_at)}</span>
+                                  <span className="m">{formatMonto(g.monto)}</span>
+                                  {g.tipo && <span className="pill idle">{g.tipo}</span>}
+                                  {g.foto && <a href={`/fotos/${g.id}`} target="_blank">Ver foto</a>}
+                                  <a href={`/central/turno/${g.turno_id}`}>Ver turno</a>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
                         ))}
-                      </ul>
-                    </div>
-                  ))}
+                      </details>
+                    );
+                  })}
                 </details>
               );
             })}
