@@ -13,7 +13,7 @@ assert.equal((await fetch(`${B}/informe/no-existe`)).status, 404);
 await p.goto(B + '/login');
 await p.fill('#usuario', 'central'); await p.fill('#password', 'central1234'); await p.click('main button.btn');
 await p.waitForURL('**/central');
-await p.click('header nav >> text=Contador');
+await p.click('#menu-lateral >> text=Contador');
 await p.waitForURL('**/central/informe');
 await p.goto(`${B}/central/informe?mes=${mes}`);
 assert.match(await p.textContent('.tile.main'), /Recaudado en el mes/);

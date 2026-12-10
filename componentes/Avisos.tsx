@@ -6,7 +6,7 @@ type Res = { error?: string; ok?: string } | null;
 const aBytes = (b64: string) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 // Activa en este equipo los avisos de la central: una notificación cada vez que un empleado marca presente.
-export function Avisos({ clave, guardar, quitar, probar }: { clave: string; guardar: (s: string) => Promise<Res>; quitar: (endpoint: string) => Promise<Res>; probar: () => Promise<Res> }) {
+export function Avisos({ clave, guardar, quitar, probar, soloInvitar }: { soloInvitar?: boolean; clave: string; guardar: (s: string) => Promise<Res>; quitar: (endpoint: string) => Promise<Res>; probar: () => Promise<Res> }) {
   const [estado, setEstado] = useState<'cargando' | 'no' | 'bloqueado' | 'apagado' | 'activo'>('cargando');
   const [msg, setMsg] = useState<Res>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -41,6 +41,8 @@ export function Avisos({ clave, guardar, quitar, probar }: { clave: string; guar
   });
 
   if (estado === 'cargando') return null;
+  // En el Panel solo se invita a activarlos; una vez activados no ocupa lugar (se manejan desde Administración).
+  if (soloInvitar && estado !== 'apagado' && !msg) return null;
   return (
     <div className="avisos" id="avisos">
       {estado === 'no' && <p className="ayuda">🔔 Para recibir un aviso cuando alguien marca presente: en iPhone, agregá primero el sistema a la pantalla de inicio (Safari → Compartir → «Agregar a inicio») y abrilo desde ese ícono. En Android o computadora, abrilo con Chrome.</p>}

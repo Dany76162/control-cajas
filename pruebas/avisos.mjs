@@ -43,7 +43,7 @@ try {
   // La pantalla de la central ofrece activar los avisos, y sin sesión de la central no se pueden registrar equipos.
   const c = await (await b.newContext()).newPage();
   await c.goto(BASE + '/login'); await c.fill('#usuario', 'central'); await c.fill('#password', 'central1234'); await c.click('button:has-text("Ingresar")');
-  await c.waitForSelector('#avisos'); ok('el panel de la central muestra la opción de avisos');
+  await c.waitForURL(/central/); await c.goto(BASE + '/central/admin'); await c.waitForSelector('#avisos'); ok('Administración muestra la opción de avisos');
   assert.equal((await fetch(BASE + '/sw.js')).status, 200); ok('el archivo que recibe los avisos está publicado');
   await p.click('button:has-text("Registrar salida sin abrir caja")');
   await db.query(`delete from push_subs`);

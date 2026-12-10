@@ -12,6 +12,9 @@ import { randomBytes } from 'crypto';
 import { SIN_VOLUMEN, listarCopias, estadoDrive, codigoDrive, fotosPendientes, COPIAS_A_CONSERVAR, CARPETA_DRIVE, VERSION_DRIVE } from '@/lib/copias';
 import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo, copiaAhora, guardarDrive } from '../../acciones';
 import { Clave } from '@/componentes/Clave';
+import { Avisos } from '@/componentes/Avisos';
+import { clavesPush } from '@/lib/push';
+import { guardarAviso, quitarAviso, probarAviso } from '../../acciones';
 
 export default async function Admin() {
   await exigir('central');
@@ -60,6 +63,13 @@ export default async function Admin() {
             <label htmlFor="cfg-foto" className="check"><input id="cfg-foto" name="foto_obligatoria" type="checkbox" defaultChecked={cfg.foto_obligatoria} /> Exigir foto en cada ticket</label>
             <label htmlFor="cfg-presente" className="check"><input id="cfg-presente" name="presente_restringido" type="checkbox" defaultChecked={cfg.presente_restringido} /> Marcar presente solo desde equipos habilitados de la sucursal</label>
           </FormAccion>
+        </div>
+      </section>
+      <section className="panel">
+        <h2 className="ph">Avisos en este equipo</h2>
+        <div className="pad col">
+          <p className="ayuda">Cada celular o computadora de la central que los active recibe una notificación cuando un empleado marca presente. Se activa en cada equipo por separado.</p>
+          <Avisos clave={(await clavesPush()).publica} guardar={guardarAviso} quitar={quitarAviso} probar={probarAviso} />
         </div>
       </section>
       <section className="panel">

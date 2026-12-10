@@ -160,3 +160,31 @@ table.asist.boletas tr.total td{border-top:2px solid var(--line);background:var(
 .clave input{width:100%;padding-right:52px}
 .clave .ojo{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:22px;line-height:1;padding:8px 10px;cursor:pointer;border-radius:6px}
 .clave .ojo:focus-visible{outline:2px solid var(--accent)}
+/* Menú de la central: lateral fijo en pantallas grandes, cajón con botón de tres rayas en el celular. */
+:root{--menu-bg:#0c3446;--menu-ink:#e6f1f5;--menu-soft:rgba(255,255,255,.13)}
+@media (prefers-color-scheme: dark){:root{--menu-bg:#0d1a22;--menu-soft:rgba(255,255,255,.09)}}
+.barra{display:none}
+.lateral{position:fixed;inset:0 auto 0 0;width:250px;background:var(--menu-bg);color:var(--menu-ink);display:flex;flex-direction:column;z-index:40;overflow-y:auto}
+.lateral .marca,.barra .marca{color:var(--menu-ink)}
+.lateral-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:18px 16px 14px}
+.lateral .cerrar{display:none;border:0;background:none;color:inherit;font-size:22px;padding:6px 10px;cursor:pointer;border-radius:6px}
+.lateral nav{display:flex;flex-direction:column;gap:4px;padding:6px 10px;flex:1}
+.lateral nav a{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:8px;color:var(--menu-ink);text-decoration:none;font-weight:500;opacity:.86}
+.lateral nav a:hover{background:var(--menu-soft);opacity:1}
+.lateral nav a.activo{background:var(--menu-soft);opacity:1;font-weight:700;box-shadow:inset 3px 0 0 #5cc4e6}
+.lateral nav a:focus-visible,.hamb:focus-visible,.lateral .cerrar:focus-visible{outline:2px solid #5cc4e6;outline-offset:2px}
+.lateral-pie{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 16px 18px;border-top:1px solid var(--menu-soft)}
+.lateral-pie .quien-soy{font-weight:600;overflow-wrap:anywhere}
+.lateral-pie .btn.sec{background:transparent;color:var(--menu-ink);border-color:rgba(255,255,255,.45)}
+body.con-menu{padding-left:250px}
+@media (max-width:900px){
+  body.con-menu{padding-left:0}
+  .barra{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:30;background:var(--menu-bg);color:var(--menu-ink);padding:8px 12px}
+  .hamb{border:0;background:none;color:inherit;padding:8px;border-radius:8px;cursor:pointer;display:flex}
+  .lateral{width:min(84vw,300px);transform:translateX(-100%);transition:transform .2s ease;visibility:hidden}
+  .lateral.abierto{transform:none;visibility:visible;box-shadow:0 0 40px rgba(0,0,0,.45)}
+  .lateral .cerrar{display:block}
+  .velo{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:35}
+}
+@media (prefers-reduced-motion:reduce){.lateral{transition:none}}
+@media print{.lateral,.barra,.velo{display:none}body.con-menu{padding-left:0}}

@@ -41,7 +41,7 @@ export default async function Central({ searchParams }: { searchParams: Promise<
   return (
     <div className="col">
       {esHoy && <Actualizar segundos={20} />}
-      {esHoy && <Avisos clave={(await clavesPush()).publica} guardar={guardarAviso} quitar={quitarAviso} probar={probarAviso} />}
+      {esHoy && <Avisos clave={(await clavesPush()).publica} guardar={guardarAviso} quitar={quitarAviso} probar={probarAviso} soloInvitar />}
       <div className="fila-titulo">
         <div>
           <h1>Panel de la central</h1>
