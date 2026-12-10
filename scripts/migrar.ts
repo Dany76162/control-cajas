@@ -43,14 +43,15 @@ async function limpiarSiSePidio() {
 
 // Recuperar el acceso de la central cuando se perdió el usuario o la contraseña: con RESTABLECER_CENTRAL=1,
 // el usuario ADMIN_USUARIO queda como central, activo y con la contraseña ADMIN_PASSWORD (se crea si no existe).
-// Hay que borrar la variable después de entrar; mientras esté puesta, la contraseña se vuelve a pisar en cada arranque.
+// También le quita el segundo paso (por si se perdió el celular). Hay que borrar la variable después de entrar; mientras esté puesta, la contraseña se vuelve a pisar en cada arranque.
 async function restablecerCentral() {
   if (process.env.RESTABLECER_CENTRAL !== '1') return;
   const usuario = (process.env.ADMIN_USUARIO ?? '').trim().toLowerCase(), pass = process.env.ADMIN_PASSWORD ?? '';
   if (!usuario || pass.length < 8) return console.log('RESTABLECER_CENTRAL ignorada: faltan ADMIN_USUARIO o ADMIN_PASSWORD (8 caracteres o más).');
   await q(
     `insert into usuarios (nombre, usuario, password_hash, rol) values ('Administrador', $1, $2, 'central')
-     on conflict (usuario) do update set password_hash = excluded.password_hash, rol = 'central', activo = true, sucursal_id = null, caja_id = null`,
+     on conflict (usuario) do update set password_hash = excluded.password_hash, rol = 'central', activo = true, sucursal_id = null, caja_id = null,
+       totp_activo = false, totp_secreto = null, totp_ultimo = null`,
     [usuario, await bcrypt.hash(pass, 10)]);
   await q(`delete from sesiones where usuario_id = (select id from usuarios where usuario = $1)`, [usuario]);
   console.log(`Acceso de la central restablecido para el usuario ${usuario}. Borrá la variable RESTABLECER_CENTRAL.`);

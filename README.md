@@ -126,3 +126,13 @@ En el Panel de la central hay un botón **Activar avisos**. Cada equipo (celular
 ## Pruebas
 
 `npm run prueba` (reglas de montos, estados, fechas y vacaciones) y, con el sistema levantado y una base de prueba en `DATABASE_URL`: `prueba:flujo` (recorrido completo de cajero y central), `prueba:boletas`, `prueba:informe`, `prueba:usuarios`, `prueba:copias`, `prueba:avisos`, `prueba:app` y `prueba:instalar` (esta última contra una base vacía).
+
+## Segundo paso para entrar (central)
+
+Cada usuario de la central puede activar, en Administración → "Segundo paso para entrar", un código de 6 números
+que cambia cada 30 segundos en una app del celular (Google Authenticator, Microsoft Authenticator, Authy).
+Con eso activado, para entrar hacen falta la contraseña y el código.
+
+- Si pierde el celular: otro usuario de la central se lo quita desde Administración → Usuarios (pide su propia contraseña).
+- Si no hay otro usuario de la central: en Railway, poner `ADMIN_USUARIO`, `ADMIN_PASSWORD` y `RESTABLECER_CENTRAL=1`;
+  al reiniciar queda con esa contraseña y sin segundo paso. Borrar `RESTABLECER_CENTRAL` después.

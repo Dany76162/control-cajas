@@ -178,3 +178,15 @@ create table if not exists push_subs (
 
 -- Fotos borradas a mano por la central para liberar espacio (los datos del ticket quedan).
 alter table cargas add column if not exists foto_borrada_at timestamptz;
+
+-- Segundo paso para entrar (código de 6 números de una app del celular), por usuario de la central.
+alter table usuarios add column if not exists totp_secreto text;
+alter table usuarios add column if not exists totp_activo boolean not null default false;
+alter table usuarios add column if not exists totp_ultimo bigint;
+-- Entre la contraseña y el código: un pase corto que solo sirve para pedir el código.
+create table if not exists pasos2 (
+  token_hash text primary key,
+  usuario_id int not null references usuarios(id) on delete cascade,
+  vence_at timestamptz not null,
+  intentos int not null default 0
+);

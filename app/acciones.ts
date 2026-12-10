@@ -19,7 +19,8 @@ import { mkdir, writeFile, unlink } from 'fs/promises';
 import { join } from 'path';
 import { pool, q, HOY_SQL, getConfig, leerTipos, cierrePorTipo, boletasTurno } from '@/lib/db';
 import { FOTOS_DIR } from '@/lib/fotos';
-import { crearSesion, cerrarSesion, getSesion, type Usuario } from '@/lib/auth';
+import { crearSesion, cerrarSesion, getSesion, crearPaso2, usarPaso2, cerrarPaso2, type Usuario } from '@/lib/auth';
+import { nuevoSecreto, verificarCodigo } from '@/lib/totp';
 import { parseMonto, formatMonto } from '@/lib/monto';
 import { esMes, nombreMes } from '@/lib/informe';
 import { getMarca, NOMBRE_APP } from '@/lib/marca';
@@ -54,12 +55,89 @@ export async function ingresar(_: Resultado, f: FormData): Promise<Resultado> {
   if (i && i.n >= 5 && i.hasta > ahora) return { error: 'Demasiados intentos fallidos. Esperá 5 minutos y probá de nuevo.' };
   // El intento se cuenta antes de verificar, así varios pedidos a la vez no esquivan el límite.
   intentos.set(clave, { n: i && i.hasta > ahora ? i.n + 1 : 1, hasta: ahora + 5 * 60_000 });
-  const [u] = await q(`select id, password_hash from usuarios where usuario = $1 and activo`, [usuario]);
+  const [u] = await q(`select id, password_hash, totp_activo from usuarios where usuario = $1 and activo`, [usuario]);
   const bien = await bcrypt.compare(pass, u?.password_hash ?? '$2b$10$0000000000000000000000000000000000000000000000000000.');
   if (!u || !bien) return { error: 'Usuario o contraseña incorrectos.' };
   intentos.delete(clave);
+  // Con el segundo paso activado, la contraseña sola no alcanza: falta el código del celular.
+  if (u.totp_activo) { await crearPaso2(u.id); redirect('/login/codigo'); }
   await crearSesion(u.id);
   redirect('/');
+}
+
+// Segundo paso del ingreso: el código de 6 números de la app del celular.
+export async function ingresarCodigo(_: Resultado, f: FormData): Promise<Resultado> {
+  const p = await usarPaso2();
+  if (!p) { await cerrarPaso2(); redirect('/login'); }
+  const [u] = await q(`select id, totp_secreto, totp_ultimo from usuarios where id = $1 and activo and totp_activo`, [p.usuario_id]);
+  if (!u) { await cerrarPaso2(p.hash); redirect('/login'); }
+  const paso = verificarCodigo(u.totp_secreto, txt(f, 'codigo'), u.totp_ultimo === null ? null : Number(u.totp_ultimo));
+  if (paso === null) return { error: 'Ese código no es correcto o ya venció. Fijate el que muestra la app ahora y probá de nuevo.' };
+  // Solo entra si nadie usó ese mismo código recién (dos pedidos a la vez).
+  const [ok] = await q(`update usuarios set totp_ultimo = $2 where id = $1 and (totp_ultimo is null or totp_ultimo < $2) returning id`, [u.id, paso]);
+  if (!ok) return { error: 'Ese código ya se usó. Esperá a que la app muestre uno nuevo.' };
+  await cerrarPaso2(p.hash);
+  await crearSesion(u.id);
+  redirect('/');
+}
+
+export async function cancelarCodigo() {
+  await cerrarPaso2();
+  redirect('/login');
+}
+
+// Activar el segundo paso en el usuario propio: primero se genera la clave (queda sin activar)...
+export async function prepararSegundoPaso(_: Resultado, f: FormData): Promise<Resultado> {
+  void f;
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  await q(`update usuarios set totp_secreto = $2, totp_ultimo = null where id = $1 and not totp_activo`, [u.id, nuevoSecreto()]);
+  revalidatePath('/central/admin');
+  return null;
+}
+
+// ...y recién se activa cuando la persona demuestra que la app del celular ya da los códigos correctos.
+export async function activarSegundoPaso(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  const [x] = await q(`select totp_secreto from usuarios where id = $1 and not totp_activo`, [u.id]);
+  if (!x?.totp_secreto) return { error: 'Empezá de nuevo: tocá «Activar el segundo paso».' };
+  const paso = verificarCodigo(x.totp_secreto, txt(f, 'codigo'), null);
+  if (paso === null) return { error: 'Ese código no es correcto. Escribí el que muestra la app en este momento.' };
+  await q(`update usuarios set totp_activo = true, totp_ultimo = $2 where id = $1`, [u.id, paso]);
+  revalidatePath('/central/admin');
+  return { ok: 'Segundo paso activado. Desde ahora, para entrar con este usuario hace falta la contraseña y el código del celular.' };
+}
+
+export async function cancelarSegundoPaso(_: Resultado, f: FormData): Promise<Resultado> {
+  void f;
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  await q(`update usuarios set totp_secreto = null where id = $1 and not totp_activo`, [u.id]);
+  revalidatePath('/central/admin');
+  return null;
+}
+
+// Quitar el segundo paso: el propio (con un código, para que no lo saque quien encuentre la sesión abierta)
+// o el de otro usuario de la central que perdió el celular (con la contraseña de quien lo quita).
+export async function quitarSegundoPaso(_: Resultado, f: FormData): Promise<Resultado> {
+  const u = await sesion('central');
+  if (!u) return SIN_PERMISO;
+  const otro = num(f, 'usuario_id');
+  if (otro && otro !== u.id) {
+    const [yo] = await q(`select password_hash from usuarios where id = $1`, [u.id]);
+    if (!(await bcrypt.compare(String(f.get('password') ?? ''), yo.password_hash))) return { error: 'Tu contraseña no es correcta.' };
+    await q(`update usuarios set totp_activo = false, totp_secreto = null, totp_ultimo = null where id = $1 and rol = 'central'`, [otro]);
+    await q(`delete from sesiones where usuario_id = $1`, [otro]);
+    revalidatePath('/central/admin');
+    return { ok: 'Se le quitó el segundo paso. Puede entrar con su contraseña y volver a activarlo.' };
+  }
+  const [x] = await q(`select totp_secreto, totp_ultimo from usuarios where id = $1 and totp_activo`, [u.id]);
+  if (!x) return { error: 'El segundo paso no está activado.' };
+  if (verificarCodigo(x.totp_secreto, txt(f, 'codigo'), x.totp_ultimo === null ? null : Number(x.totp_ultimo)) === null) return { error: 'Ese código no es correcto o ya se usó. Escribí el que muestra la app ahora.' };
+  await q(`update usuarios set totp_activo = false, totp_secreto = null, totp_ultimo = null where id = $1`, [u.id]);
+  revalidatePath('/central/admin');
+  return { ok: 'Segundo paso desactivado. Este usuario vuelve a entrar solo con la contraseña.' };
 }
 
 // Primera instalación: crea el usuario de la central desde la web. Solo funciona mientras no exista ninguno.

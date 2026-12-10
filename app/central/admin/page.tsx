@@ -14,12 +14,17 @@ import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAc
 import { Clave } from '@/componentes/Clave';
 import { Avisos } from '@/componentes/Avisos';
 import { clavesPush } from '@/lib/push';
-import { guardarAviso, quitarAviso, probarAviso } from '../../acciones';
+import { guardarAviso, quitarAviso, probarAviso, prepararSegundoPaso, activarSegundoPaso, cancelarSegundoPaso, quitarSegundoPaso } from '../../acciones';
+import QRCode from 'qrcode';
+import { enlaceApp, enGrupos } from '@/lib/totp';
 
 export default async function Admin() {
-  await exigir('central');
+  const yo = await exigir('central');
+  const [paso2] = await q<{ totp_secreto: string | null; totp_activo: boolean }>(`select totp_secreto, totp_activo from usuarios where id = $1`, [yo.id]);
+  const qr = paso2.totp_secreto && !paso2.totp_activo
+    ? await QRCode.toString(enlaceApp(paso2.totp_secreto, yo.usuario, (await getMarca()).empresa), { type: 'svg', margin: 1, width: 220 }) : null;
   const sucs = await q(`select s.*, (select count(*)::int from cajas c where c.sucursal_id = s.id and c.activa) as cajas from sucursales s order by activa desc, nombre`);
-  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso::text, u.vacaciones_dias, u.vacaciones_inicial, u.vacaciones_tope, u.vacaciones_sin_tope, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
+  const usuarios = await q(`select u.id, u.nombre, u.usuario, u.rol, u.totp_activo, u.sucursal_id, u.caja_id, u.telefono, u.dias, u.fecha_ingreso::text, u.vacaciones_dias, u.vacaciones_inicial, u.vacaciones_tope, u.vacaciones_sin_tope, u.activo, s.nombre as sucursal, c.numero as caja from usuarios u left join sucursales s on s.id = u.sucursal_id left join cajas c on c.id = u.caja_id order by u.activo desc, u.rol, s.nombre nulls first, u.nombre`);
   const cfg = await getConfig();
   const marca = await getMarca();
   const copias = await listarCopias();
@@ -72,6 +77,41 @@ export default async function Admin() {
         <div className="pad col">
           <p className="ayuda">Cada celular o computadora de la central que los active recibe una notificación cuando un empleado marca presente. Se activa en cada equipo por separado.</p>
           <Avisos clave={(await clavesPush()).publica} guardar={guardarAviso} quitar={quitarAviso} probar={probarAviso} />
+        </div>
+      </section>
+      <section className="panel" id="segundo-paso">
+        <h2 className="ph">Segundo paso para entrar</h2>
+        <div className="pad col">
+          <p className="ayuda">Más seguridad para tu usuario ({yo.usuario}): además de la contraseña, el sistema pide un código de 6 números que cambia cada 30 segundos en una app de tu celular. Aunque alguien consiga tu contraseña, sin tu celular no puede entrar. Cada usuario de la central lo activa para sí mismo.</p>
+          {paso2.totp_activo ? (
+            <>
+              <p className="okmsg">✔ Activado en este usuario.</p>
+              <details className="item">
+                <summary>Desactivar el segundo paso</summary>
+                <FormAccion accion={quitarSegundoPaso} boton="Desactivar" secundario>
+                  <label htmlFor="quitar-codigo">Código que muestra la app ahora<input id="quitar-codigo" name="codigo" inputMode="numeric" autoComplete="one-time-code" maxLength={7} required className="codigo" /></label>
+                </FormAccion>
+              </details>
+            </>
+          ) : qr && paso2.totp_secreto ? (
+            <div className="paso2">
+              <ol>
+                <li>En tu celular, instalá <b>Google Authenticator</b> (o Microsoft Authenticator) desde la tienda de apps.</li>
+                <li>En la app tocá <b>+</b> y elegí <b>Escanear un código QR</b>. Apuntá la cámara a este cuadro:
+                  <div className="qr" dangerouslySetInnerHTML={{ __html: qr }} />
+                  <span className="ayuda">Si no podés escanear, elegí «Ingresar clave» en la app y escribí: <b className="clave-app">{enGrupos(paso2.totp_secreto)}</b></span>
+                </li>
+                <li>La app va a mostrar 6 números. Escribilos acá para terminar:
+                  <FormAccion accion={activarSegundoPaso} boton="Activar">
+                    <label htmlFor="activar-codigo">Código de 6 números<input id="activar-codigo" name="codigo" inputMode="numeric" autoComplete="one-time-code" maxLength={7} required className="codigo" /></label>
+                  </FormAccion>
+                </li>
+              </ol>
+              <FormAccion accion={cancelarSegundoPaso} boton="Cancelar" secundario />
+            </div>
+          ) : (
+            <FormAccion accion={prepararSegundoPaso} boton="Activar el segundo paso" />
+          )}
         </div>
       </section>
       <section className="panel">
@@ -130,7 +170,7 @@ export default async function Admin() {
         <div className="pad col">
           {usuarios.map((u) => (
             <details key={u.id} className="item">
-              <summary><b>{u.nombre}</b> · {u.usuario} · {u.rol === 'central' ? 'Central' : `Cajero, ${u.sucursal ?? 'sin sucursal'}${u.caja ? `, caja ${u.caja}` : ', sin caja asignada'} · ${resumenDias(u.dias)}`} {!u.activo && <span className="pill idle">Dado de baja</span>}</summary>
+              <summary><b>{u.nombre}</b> · {u.usuario} · {u.rol === 'central' ? `Central${u.totp_activo ? ' · con segundo paso' : ''}` : `Cajero, ${u.sucursal ?? 'sin sucursal'}${u.caja ? `, caja ${u.caja}` : ', sin caja asignada'} · ${resumenDias(u.dias)}`} {!u.activo && <span className="pill idle">Dado de baja</span>}</summary>
               <FormAccion accion={guardarUsuario} boton="Guardar" clase="form rejilla">
                 <input type="hidden" name="id" value={u.id} />
                 <label htmlFor={`un${u.id}`}>Nombre y apellido<input id={`un${u.id}`} name="nombre" defaultValue={u.nombre} required /></label>
@@ -147,6 +187,15 @@ export default async function Admin() {
                 <label htmlFor={`up${u.id}`}>Contraseña nueva (opcional)<Clave id={`up${u.id}`} name="password" autoComplete="new-password" minLength={8} /></label>
                 <label htmlFor={`ua${u.id}`} className="check"><input id={`ua${u.id}`} name="activo" type="checkbox" defaultChecked={u.activo} /> Activo</label>
               </FormAccion>
+              {u.rol === 'central' && u.totp_activo && u.id !== yo.id && (
+                <details className="item" style={{ marginTop: 10 }}>
+                  <summary>Quitarle el segundo paso (perdió el celular)</summary>
+                  <FormAccion accion={quitarSegundoPaso} boton="Quitar el segundo paso" secundario>
+                    <input type="hidden" name="usuario_id" value={u.id} />
+                    <label htmlFor={`quitar-${u.id}`}>Tu contraseña, para confirmar<Clave id={`quitar-${u.id}`} name="password" autoComplete="current-password" required /></label>
+                  </FormAccion>
+                </details>
+              )}
               {u.activo && u.telefono && <BotonWhatsApp accion={generarAcceso} usuarioId={u.id} />}
               {u.activo && !u.telefono && <p className="ayuda" style={{ paddingTop: 10 }}>Cargale el celular y guardá para poder mandarle el acceso por WhatsApp.</p>}
             </details>

@@ -200,3 +200,11 @@ body.con-menu .wrap{max-width:none;margin:0;padding:20px clamp(14px,2.2vw,40px) 
 .acciones-carpeta .borrar summary{cursor:pointer;color:var(--crit);padding:6px 0}
 .carpeta .tickets li{padding-left:0;padding-right:0}
 .carpeta.sucursal{margin-top:10px;background:var(--bg,transparent)}
+
+/* Segundo paso (código del celular) */
+input.codigo{font-size:26px;letter-spacing:.3em;text-align:center;max-width:220px;font-variant-numeric:tabular-nums}
+.paso2 ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:16px;max-width:640px}
+.paso2 .qr{margin:10px 0;line-height:0}
+.paso2 .qr svg{width:220px;height:220px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.paso2 .clave-app{font-family:ui-monospace,monospace;color:var(--ink);overflow-wrap:anywhere}
+.paso2{display:flex;flex-direction:column;gap:14px;align-items:flex-start}
