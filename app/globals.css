@@ -191,6 +191,5 @@ body.con-menu{padding-left:250px}
 
 /* La central usa todo el ancho de la pantalla, sea cual sea el tamaño */
 body.con-menu .wrap{max-width:none;margin:0;padding:20px clamp(14px,2.2vw,40px) 48px}
-.form.rejilla.config{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 18px}
-.form.rejilla.config>label.check{grid-column:1/-1}
-.form.rejilla.config>.btn{grid-column:1/-1;justify-self:start}
+.form.config{padding-top:12px}
+.form.config .campos{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 18px;align-items:end}
