@@ -123,7 +123,7 @@ await b.close();
 
 // Foto del estado, desastre y restauración.
 const TABLAS = ['sucursales', 'cajas', 'usuarios', 'turnos', 'cargas', 'correcciones', 'licencias', 'feriados', 'equipos', 'config'];
-const huella = async () => Object.fromEntries(await Promise.all(TABLAS.map(async (t) => [t, (await uno(`select count(*)::int as n, md5(coalesce(string_agg(x::text, '|' order by x::text), '')) as h from ${t} x`))])));
+const huella = async () => Object.fromEntries(await Promise.all(TABLAS.map(async (t) => [t, (await uno(`select count(*)::int as n, md5(coalesce(string_agg(x::text, '|' order by x::text), '')) as h from ${t} x${t === 'config' ? ` where clave <> 'copia_restaurada'` : ''}`))])));
 const antes = await huella();
 assert.ok(antes.turnos.n > 0 && antes.cargas.n > 0 && antes.usuarios.n > 5);
 await db.query(`truncate cargas, correcciones, turnos, licencias, feriados restart identity cascade`);

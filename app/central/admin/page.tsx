@@ -9,7 +9,7 @@ import { diaHora } from '@/lib/fecha';
 import { DIAS, resumenDias } from '@/lib/dias';
 import { mostrarTelefono } from '@/lib/telefono';
 import { randomBytes } from 'crypto';
-import { listarCopias, estadoDrive, codigoDrive, fotosPendientes, COPIAS_A_CONSERVAR, CARPETA_DRIVE, VERSION_DRIVE } from '@/lib/copias';
+import { SIN_VOLUMEN, listarCopias, estadoDrive, codigoDrive, fotosPendientes, COPIAS_A_CONSERVAR, CARPETA_DRIVE, VERSION_DRIVE } from '@/lib/copias';
 import { guardarSucursal, guardarUsuario, guardarConfig, guardarMarca, generarAcceso, crearEquipo, revocarEquipo, copiaAhora, guardarDrive } from '../../acciones';
 
 export default async function Admin() {
@@ -161,6 +161,8 @@ export default async function Admin() {
       <section className="panel">
         <h2 className="ph">Copias de seguridad</h2>
         <div className="pad col">
+          {SIN_VOLUMEN && <p className="err" role="alert">Atención: este servidor no tiene un volumen (disco permanente) conectado. Las copias y las fotos se van a perder en la próxima actualización. Hay que agregar un volumen al servicio en Railway.</p>}
+          {copias[0] && Date.now() - copias[0].hecha.getTime() > 30 * 3600_000 && <p className="err" role="alert">Atención: la última copia tiene más de un día. Puede que el disco esté lleno. Probá «Hacer una copia ahora» y, si falla, avisá a soporte.</p>}
           <p className="ayuda">El sistema guarda solo una copia de todos los datos (sucursales, empleados, turnos, tickets, presentismo, licencias y configuración) varias veces por día, y conserva las de los últimos {COPIAS_A_CONSERVAR} días. Las fotos de los tickets no van dentro de la copia: se bajan con «Descargar el día» en el panel y, con Drive conectado, se mandan solas a Drive.</p>
           {copias.length === 0 ? <p className="vacio">Todavía no hay copias. La primera se hace sola a los pocos minutos de encender el sistema.</p> : (
             <div className="scroll">

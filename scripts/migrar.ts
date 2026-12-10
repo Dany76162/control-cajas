@@ -8,7 +8,7 @@ import { pool, q, HOY_SQL } from '../lib/db';
 import { FOTOS_DIR } from '../lib/fotos';
 import { existsSync } from 'fs';
 import { writeFile } from 'fs/promises';
-import { COPIAS_DIR, copiaDeResguardo, restaurarCopia } from '../lib/copias';
+import { COPIAS_DIR, SIN_VOLUMEN, copiaDeResguardo, restaurarCopia } from '../lib/copias';
 
 // Limpieza de un solo uso para entregar el sistema en cero. Se pide con la variable
 // LIMPIAR_DATOS=BORRAR-AAAA-MM-DD (la fecha de hoy en Argentina). Solo corre ese día y una única vez,
@@ -59,17 +59,23 @@ async function restablecerCentral() {
 // Volver a una copia de seguridad: RESTAURAR_COPIA=AAAA-MM-DD (el día de la copia). Reemplaza todos los datos
 // por los de esa copia. Corre una sola vez por copia (deja una marca), así que no pasa nada si la variable queda puesta.
 // Antes guarda el estado actual en un archivo antes_de_restaurar_... por si hay que volver atrás.
-async function restaurarSiSePidio() {
+async function restaurarSiSePidio(): Promise<boolean> {
   const dia = process.env.RESTAURAR_COPIA;
-  if (!dia) return;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return console.log('RESTAURAR_COPIA ignorada: tiene que ser el día de la copia, por ejemplo 2026-12-07.');
+  if (!dia) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) { console.log('RESTAURAR_COPIA ignorada: tiene que ser el día de la copia, por ejemplo 2026-12-07.'); return false; }
   const archivo = `copia_${dia}.jsonl.gz`, marca = join(COPIAS_DIR, `${archivo}.restaurada`);
-  if (!existsSync(join(COPIAS_DIR, archivo))) return console.log(`RESTAURAR_COPIA ignorada: no existe la copia del ${dia}.`);
-  if (existsSync(marca)) return console.log(`RESTAURAR_COPIA ignorada: la copia del ${dia} ya se restauró. Borrá la variable.`);
+  if (!existsSync(join(COPIAS_DIR, archivo))) { console.log(`RESTAURAR_COPIA ignorada: no existe la copia del ${dia}.`); return false; }
+  const [enBase] = await q(`select valor from config where clave = 'copia_restaurada'`);
+  if (existsSync(marca) || enBase?.valor === archivo) { console.log(`RESTAURAR_COPIA ignorada: la copia del ${dia} ya se restauró. Borrá la variable.`); return false; }
   const resguardo = await copiaDeResguardo();
   const cuenta = await restaurarCopia(archivo);
-  await writeFile(marca, new Date().toISOString());
+  // La marca queda en la base y en el disco: si una de las dos falla, igual no se restaura dos veces.
+  await q(`insert into config (clave, valor) values ('copia_restaurada', $1) on conflict (clave) do update set valor = excluded.valor`, [archivo]);
+  await writeFile(marca, new Date().toISOString()).catch((e) => console.log('No se pudo escribir la marca de restauración en el disco:', e.message));
+  // Una limpieza pedida para hoy no debe volver a correr sobre los datos recién restaurados.
+  if (process.env.LIMPIAR_DATOS) await q(`insert into config (clave, valor) values ('limpieza_hecha', $1) on conflict (clave) do update set valor = excluded.valor`, [process.env.LIMPIAR_DATOS]);
   console.log(`Copia del ${dia} restaurada (${Object.entries(cuenta).map(([t, n]) => `${t}: ${n}`).join(', ')}). El estado anterior quedó en ${resguardo}. Borrá la variable RESTAURAR_COPIA.`);
+  return true;
 }
 
 async function main() {
@@ -84,9 +90,12 @@ async function main() {
       console.log(`Usuario de la central creado: ${usuario.toLowerCase()}`);
     }
   }
-  await restaurarSiSePidio();
+  // Después de restaurar se vuelve a pasar el esquema, para que una copia vieja quede con los datos de origen actuales.
+  const restaurada = await restaurarSiSePidio();
+  if (restaurada) await pool.query(readFileSync(join(process.cwd(), 'db/schema.sql'), 'utf8'));
   await restablecerCentral();
-  await limpiarSiSePidio();
+  if (!restaurada) await limpiarSiSePidio();
+  if (SIN_VOLUMEN) console.log('ATENCIÓN: no hay un volumen conectado. Las copias de seguridad y las fotos se pierden en cada actualización. Agregá un volumen al servicio.');
   console.log('Migración lista.');
   await pool.end();
 }

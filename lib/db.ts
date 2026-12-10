@@ -9,6 +9,7 @@ export const pool: Pool =
   (g.__pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: process.env.DATABASE_SSL === '1' ? { rejectUnauthorized: false } : undefined,
+    connectionTimeoutMillis: 20_000, // si no hay conexión libre, falla con error en vez de quedar esperando para siempre
   }));
 
 export async function q<T = any>(text: string, params: unknown[] = []): Promise<T[]> {

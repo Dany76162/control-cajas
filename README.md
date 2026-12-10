@@ -56,7 +56,7 @@ Si se perdió el usuario o la contraseña de la central: en el servicio web pone
 
 El sistema hace solo una copia de todos los datos a los 30 segundos de arrancar y después revisa cada hora: hace una nueva si hoy no hay o si la de hoy tiene más de seis horas. Quedan en el volumen del servicio web (`copias/`, separado del volumen de la base), una por día, y se conservan las últimas 30. Se ven y se descargan en Administración → Copias de seguridad, donde también hay un botón para hacer una en el momento. No incluyen las fotos de los tickets ni las sesiones abiertas.
 
-Para volver a una copia: en el servicio web poner `RESTAURAR_COPIA` = `AAAA-MM-DD` (el día de la copia) y desplegar. Reemplaza todos los datos por los de ese día; antes guarda el estado actual en `copias/antes_de_restaurar_...`. Corre una sola vez por copia. Después, borrar la variable.
+Para volver a una copia: en el servicio web poner `RESTAURAR_COPIA` = `AAAA-MM-DD` (el día de la copia) y desplegar. Reemplaza todos los datos por los de ese día; antes guarda el estado actual en `copias/antes_de_restaurar_...` (se conservan los 3 últimos; para usar uno hay que renombrarlo en el volumen como `copia_AAAA-MM-DD.jsonl.gz`). Después de restaurar no se ejecuta una limpieza `LIMPIAR_DATOS` pendiente. Corre una sola vez por copia. Después, borrar la variable.
 
 Las copias viven en la misma cuenta de alojamiento: si se pierde la cuenta entera, se pierden también. Para cubrir ese caso se conecta un Google Drive en Administración → Copias de seguridad: el dueño del Drive pega en script.google.com el código que muestra esa pantalla, lo publica como aplicación web (ejecutar como «Yo», acceso «Cualquier persona») y pega la dirección `/exec` en el sistema. Desde ahí cada copia nueva se manda sola a la carpeta «Copias Control de cajas» de ese Drive; si un envío falla, se reintenta cada hora y el aviso queda en la pantalla. Las fotos de los tickets también se mandan, cada hora, en archivos comprimidos dentro de «Fotos/AAAA-MM-DD», ordenadas por sucursal y caja (columna `cargas.foto_drive_at`); esas no se borran de Drive. Si el código publicado en Google es anterior a esta función, la pantalla pide actualizarlo. Para restaurar una copia que solo está en Drive hay que volver a subirla a la carpeta `copias/` del volumen. `COPIAS_DIR` cambia la carpeta; `COPIAS_AUTOMATICAS=0` las apaga.
 
@@ -82,7 +82,7 @@ Variable `LIMPIAR_DATOS=BORRAR-AAAA-MM-DD` con la fecha de hoy (Argentina) y des
 
 ## Tipos de ticket
 
-Cada ticket lleva su tipo (por defecto «Pago Fácil» y «Western Union»; la lista se edita en Administración → Configuración, separada por comas; vacía, no se distinguen). El cajero lo elige en cada ticket. Los totales por tipo aparecen en la pantalla del cajero, el detalle del turno, el panel, el Excel (columna Tipo y hoja «Por tipo de ticket») y el informe del contador. Los tickets anteriores a esta función figuran como «Sin tipo».
+Cada ticket lleva su tipo (por defecto «Pago Fácil», «Western Union» y «Envíos por QR»; la lista se edita en Administración → Configuración, separada por comas; vacía, no se distinguen). El cajero lo elige en cada ticket. Los totales por tipo aparecen en la pantalla del cajero, el detalle del turno, el panel, el Excel (columna Tipo y hoja «Por tipo de ticket») y el informe del contador. Los tickets anteriores a esta función figuran como «Sin tipo».
 
 ## Reglas
 
@@ -117,7 +117,7 @@ Cuando hay más de un tipo de ticket (por ejemplo Pago Fácil y Western Union), 
 
 ## Boletas por empleado
 
-Al cerrar la caja el cajero anota una sola vez cuántas boletas hizo de cada tipo (se puede apagar en Administración); la central puede corregir esa cantidad desde el detalle del turno. Cada cajero ve en su pantalla (sección "Tus boletas") el total de hoy y cuántas boletas cargó en el mes, por tipo y por quincena. La central tiene la pantalla **Boletas**, con la cantidad de cada empleado por tipo en el período que elija (hay atajos por quincena y por mes). Si en Administración se carga el pago por boleta de cada tipo, la pantalla y la hoja "Boletas por empleado" del Excel calculan cuánto pagarle a cada uno. Para sumar un tipo nuevo (por ejemplo "Envíos por QR"), agregarlo en Administración → Tipos de ticket.
+Al cerrar la caja el cajero anota una sola vez cuántas boletas hizo de cada tipo (se puede apagar en Administración); la central puede corregir esa cantidad desde el detalle del turno. Cada cajero ve en su pantalla (sección "Tus boletas") el total de hoy y cuántas boletas cargó en el mes, por tipo y por quincena. La central tiene la pantalla **Boletas**, con la cantidad de cada empleado por tipo en el período que elija (hay atajos por quincena y por mes). Si en Administración se carga el pago por boleta de cada tipo, la pantalla y la hoja "Boletas por empleado" del Excel calculan cuánto pagarle a cada uno. Los tipos se cambian en Administración → Tipos de ticket.
 
 ## Avisos a la central cuando alguien marca presente
 
