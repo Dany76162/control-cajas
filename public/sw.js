@@ -25,11 +25,12 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const destino = new URL('/transferencias', self.location.origin);
     try {
+      const cache = await caches.open('control-cajas-transferencia-temporal-v1');
+      await cache.delete(new URL('/transferencias/archivo-temporal', self.location.origin));
       const form = await e.request.formData();
       const files = form.getAll('comprobante');
       const archivo = files[0];
       if (files.length !== 1 || !(archivo instanceof Blob) || archivo.size < 1 || archivo.size > 4194304) throw new Error('archivo');
-      const cache = await caches.open('control-cajas-transferencia-temporal-v1');
       await cache.put(new URL('/transferencias/archivo-temporal', self.location.origin), new Response(archivo, {
         headers: { 'Content-Type': archivo.type || 'application/octet-stream', 'X-Compartido-En': String(Date.now()) }
       }));
