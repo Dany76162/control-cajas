@@ -176,6 +176,8 @@ export async function enviarPendienteADrive(): Promise<string | null> {
   const huella = `${ultima.archivo}:${ultima.hecha.getTime()}`;
   if (d.enviada === huella && !d.error) return null;
   try {
+    // Evita cargar copias enormes en memoria y deja un aviso visible en Administración.
+    if(ultima.bytes>30*1024*1024)throw new Error('La copia supera 30 MB. Descargala desde Administración y guardala externamente; el envío automático a Drive requiere un respaldo de mayor capacidad.');
     const datos = (await readFile(join(COPIAS_DIR, ultima.archivo))).toString('base64');
     const v = await llamarDrive(d.url, { clave: d.clave, nombre: ultima.archivo, datos });
     await anotar({ drive_version: String(v), drive_enviada: huella, drive_enviada_at: new Date().toISOString(), drive_error: '' });

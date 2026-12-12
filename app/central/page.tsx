@@ -35,7 +35,7 @@ export default async function Central({ searchParams }: { searchParams: Promise<
   const totalCajas = cajas.filter((c) => c.activa).length;
   const porTipo = (await ticketsPorTipo('t.fecha = $1', [fecha]));
   const [transferencias] = await q<{ n: number; total: number; pendientes: number }>(
-    "select count(*)::int as n, coalesce(sum(monto) filter (where estado<>'anulada'),0) as total, count(*) filter (where estado = 'informada')::int as pendientes from transferencias where fecha_operacion = $1", [fecha]);
+    "select count(*) filter (where estado<>'anulada')::int as n, coalesce(sum(monto) filter (where estado<>'anulada'),0) as total, count(*) filter (where estado = 'informada')::int as pendientes from transferencias where fecha_operacion = $1", [fecha]);
   const [pendientesTransferencias]=await q<{n:number}>("select count(*)::int as n from transferencias where estado in ('informada','observada')");
   const verTipos = porTipo.some((x) => x.tipo !== 'Sin tipo');
 

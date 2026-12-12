@@ -35,16 +35,16 @@ export async function POST(req: Request) {
   if (!mime) return error('Usá un PDF o imagen JPG, PNG o WEBP válida.');
   const huella = createHash('sha256').update(bytes).digest('hex');
   const cli=await pool.connect();
-  let id:number;
+  let id=0;
   try {
     await cli.query('begin');
     // Serializa coincidencias por día e importe; no bloquea operaciones legítimas iguales.
     await cli.query('select pg_advisory_xact_lock(hashtext($1))',[fecha+'|'+monto.toFixed(2)]);
-    const repetida=await cli.query('select id,usuario_id,monto,fecha_operacion::text as fecha,referencia,huella from transferencias where referencia=$1 or huella=$2',[referencia,huella]);
+    const repetida=await cli.query('select id,usuario_id,monto,fecha_operacion::text as fecha,referencia,huella,estado from transferencias where referencia=$1 or huella=$2',[referencia,huella]);
     if(repetida.rowCount){
       await cli.query('rollback');
       const t=repetida.rows[0];
-      if(repetida.rows.length===1&&t.usuario_id===u.id&&Number(t.monto)===monto&&t.fecha===fecha&&t.referencia===referencia&&t.huella===huella)return Response.json({id:t.id,repetida:true});
+      if(repetida.rows.length===1&&t.estado!=='anulada'&&t.usuario_id===u.id&&Number(t.monto)===monto&&t.fecha===fecha&&t.referencia===referencia&&t.huella===huella)return Response.json({id:t.id,repetida:true});
       return error('Este comprobante o número de operación ya fue registrado. Consultá a central.',409);
     }
     const similar=await cli.query("select 1 from transferencias where fecha_operacion=$1 and monto=$2 and estado<>'anulada' limit 1",[fecha,monto]);

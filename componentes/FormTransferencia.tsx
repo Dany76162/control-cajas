@@ -17,7 +17,7 @@ export function FormTransferencia({usuario,nombre,sucursal,sucursalNombre,hoy,er
       setArchivo(new File([b],'Comprobante compartido',{type:mime}));setLeido(true);
     }catch{setMensaje('No se pudo recuperar el comprobante. Seleccionalo manualmente.');}
   }
-  useEffect(()=>{if(!archivo){setPrevia('');return;}let vivo=true,url='';archivo.arrayBuffer().then(b=>{const mime=mimeComprobante(new Uint8Array(b));if(vivo&&mime){url=URL.createObjectURL(new Blob([b],{type:mime}));setPrevia(url);}}).catch(()=>{});return()=>{vivo=false;if(url)URL.revokeObjectURL(url);};},[archivo]);
+  useEffect(()=>{setPrevia('');if(!archivo){return;}let vivo=true,url='';archivo.arrayBuffer().then(b=>{const mime=mimeComprobante(new Uint8Array(b));if(vivo&&mime){url=URL.createObjectURL(new Blob([b],{type:mime}));setPrevia(url);}}).catch(()=>{});return()=>{vivo=false;if(url)URL.revokeObjectURL(url);};},[archivo]);
   function quitar(){setArchivo(null);setPendiente(false);setLeido(false);setSimilar(false);limpiar().catch(()=>{});const i=ref.current?.querySelector('input[type=file]') as HTMLInputElement|null;if(i)i.value='';}
   return <form ref={ref} className="col" onSubmit={async ev=>{
     ev.preventDefault();if(bloqueo.current)return;setMensaje('');setBien(false);

@@ -38,10 +38,13 @@ try {
   assert.equal((await subir({...a,cookie:''},prefijo,archivo)).status,401);
   assert.equal((await subir(central,prefijo,archivo)).status,401);
   assert.equal((await subir(a,prefijo,archivo,{usuario:b.id})).status,400);
+  assert.equal((await subir(a,prefijo,archivo,{clave:'incorrecta'})).status,403);
   assert.equal((await subir(a,prefijo,Buffer.from('<html>no es PDF</html>'))).status,400);
   const r=await subir(a,prefijo,archivo);assert.equal(r.status,201,await r.clone().text());const {id}=await r.json();
   assert.equal((await subir(b,prefijo.toUpperCase(),otro)).status,409,'referencia global duplicada');
   assert.equal((await subir(b,prefijo+'B',archivo)).status,409,'archivo global duplicado');
+  const reintento=await subir(a,prefijo,archivo);assert.equal(reintento.status,200);assert.equal((await reintento.json()).id,id);
+  const parecido=await subir(b,prefijo+'C',otro);assert.equal(parecido.status,409);assert.equal((await parecido.json()).similar,true);
   const {rows:[f]}=await db.query('select usuario_id,sucursal_id,fecha_operacion::text as fecha,monto::text,archivo from transferencias where id=$1',[id]);
   assert.equal(f.usuario_id,a.id);assert.equal(f.sucursal_id,a.sucursal_id);assert.equal(f.fecha,fecha);assert.equal(f.monto,'150000.50');assert.deepEqual(f.archivo,archivo);
   const path=BASE+'/transferencias/archivo/'+id;

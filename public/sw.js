@@ -19,6 +19,7 @@ self.addEventListener('notificationclick', (e) => {
 
 // Cada comprobante tiene una clave propia. No se recupera automáticamente el de otro empleado.
 const CACHE_COMPROBANTES='control-cajas-transferencias-v2';
+self.addEventListener('activate', e => e.waitUntil(caches.delete('control-cajas-transferencia-temporal-v1')));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin || url.pathname !== '/transferencias/compartir' || e.request.method !== 'POST') return;
