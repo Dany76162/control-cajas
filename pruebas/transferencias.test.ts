@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { normalizarReferencia, mimeComprobante, MAX_COMPROBANTE } from '../lib/transferencias-validacion';
+assert.equal(normalizarReferencia(' ab-123 456 '),'AB123456');
+assert.equal(normalizarReferencia('   '),null);
+assert.equal(normalizarReferencia('abc<script>'),null);
+assert.equal(normalizarReferencia('abc'),null);
+assert.equal(mimeComprobante(Buffer.from('%PDF-1.7\n test')),'application/pdf');
+assert.equal(mimeComprobante(Buffer.from('<html>fake.pdf</html>')),null);
+assert.equal(mimeComprobante(Buffer.alloc(MAX_COMPROBANTE+1)),null);
+assert.equal(mimeComprobante(Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0])),'image/png');
+console.log('Validación de comprobantes: OK');

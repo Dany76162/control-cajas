@@ -179,6 +179,7 @@ export default async function Caja({ searchParams }: { searchParams: Promise<{ m
         <p className="sub">{fechaLarga(hoy)}{t ? ` · ${t.sucursal}${t.numero ? `, caja ${t.numero}` : ''} · ${t.direccion}, ${t.localidad}` : mia ? ` · ${mia.sucursal}, caja ${mia.numero} · ${mia.direccion}, ${mia.localidad}` : ''}</p>
       </div>
       {t && t.fecha < hoy && <div className="aviso crit" role="alert">Este turno quedó abierto desde el {fechaCorta(t.fecha)}. Cerralo para poder empezar el de hoy.</div>}
+      <a className="btn" href="/transferencias">Transferencias · subir comprobante</a>
       {cuerpo}
       <section className="panel" id="mis-boletas">
         <h2 className="ph">Tus boletas</h2>

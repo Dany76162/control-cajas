@@ -34,6 +34,8 @@ export default async function Central({ searchParams }: { searchParams: Promise<
   const totalTickets = turnos.reduce((a, t) => a + (t.tickets_n ?? 0), 0);
   const totalCajas = cajas.filter((c) => c.activa).length;
   const porTipo = (await ticketsPorTipo('t.fecha = $1', [fecha]));
+  const [transferencias] = await q<{ n: number; total: number; pendientes: number }>(
+    "select count(*)::int as n, coalesce(sum(monto),0) as total, count(*) filter (where estado = 'informada')::int as pendientes from transferencias where fecha_operacion = $1", [fecha]);
   const verTipos = porTipo.some((x) => x.tipo !== 'Sin tipo');
 
   const celda = (h: Date | null, m: number | null) => (h ? <><span className="t">{hora(h)}</span>{formatMonto(m)}</> : '—');
@@ -79,6 +81,13 @@ export default async function Central({ searchParams }: { searchParams: Promise<
         <div className="tile"><div className="k">Requieren atención</div><div className={`v ${pendientes ? 'crit' : 'ok'}`}>{pendientes}</div><div className="nota">Sin cerrar, sin conteo, con diferencia o presente sin caja</div></div>
       </div>
 
+      <section className="panel">
+        <h2 className="ph">Transferencias {esHoy ? 'de hoy' : 'del día'}</h2>
+        <div className="pad col">
+          <p><b>{transferencias.n} operaciones · {formatMonto(transferencias.total)}</b> informados en la cuenta compartida. {transferencias.pendientes} por revisar.</p>
+          <Link href={'/central/transferencias?fecha=' + fecha} className="btn sec">Ver comprobantes y empleados</Link>
+        </div>
+      </section>
       <section className="panel">
         <h2 className="ph">Sucursales</h2>
         {sucs.length === 0 && <p className="vacio">Todavía no hay sucursales. Cargalas en <Link href="/central/admin">Administración</Link>.</p>}

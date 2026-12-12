@@ -71,7 +71,7 @@ async function volcar(destino: string) {
         continue;
       }
       for (let desde = 0; ;) {
-        const r = await cli.query(`select x.id, to_jsonb(x) as f from ${id(t)} x where x.id > $1 order by x.id limit ${TANDA}`, [desde]);
+        const r = await cli.query(`select x.id, to_jsonb(x) as f from ${id(t)} x where x.id > $1 order by x.id limit ${t === 'transferencias' ? 1 : TANDA}`, [desde]);
         if (!r.rows.length) break;
         await escribir({ t, f: r.rows.map((x) => x.f) });
         desde = r.rows[r.rows.length - 1].id;

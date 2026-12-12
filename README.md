@@ -136,3 +136,9 @@ Con eso activado, para entrar hacen falta la contraseña y el código.
 - Si pierde el celular: otro usuario de la central se lo quita desde Administración → Usuarios (pide su propia contraseña).
 - Si no hay otro usuario de la central: en Railway, poner `ADMIN_USUARIO`, `ADMIN_PASSWORD` y `RESTABLECER_CENTRAL=1`;
   al reiniciar queda con esa contraseña y sin segundo paso. Borrar `RESTABLECER_CENTRAL` después.
+
+## Transferencias de la cuenta compartida
+
+Cada cajero entra con su usuario personal. Puede compartir un PDF o imagen desde Android con la PWA instalada (si el banco permite compartir archivos), o cargarlo desde Mis transferencias. La carga exige importe, fecha bancaria, número de operación y confirmación del empleado. Una misma referencia normalizada o archivo idéntico no se admite dos veces, ni entre sucursales. Los avisos de central usan el mecanismo existente; el listado del día se actualiza aunque no haya notificaciones habilitadas. Central revisa contra el banco; no hay conexión bancaria automática ni impacto sobre tickets o recaudación. El usuario que carga declara que hizo la operación; no es una identidad certificada por el banco.
+
+Los archivos (máximo 4 MB) quedan dentro de PostgreSQL, por lo que entran en las copias existentes. Controlar el tamaño de copias y espacio de disco antes de habilitar a gran escala. El teléfono compartido debe usar sesiones individuales, nunca una clave común. Si Android no muestra la app, actualizar o reinstalar la PWA; en iPhone cargar el archivo manualmente. Si la sesión venció, ingresar y abrir Mis transferencias en cinco minutos o seleccionar de nuevo el comprobante. Probar compartir desde la aplicación bancaria real y la recepción de avisos antes de liberar.

@@ -190,3 +190,25 @@ create table if not exists pasos2 (
   vence_at timestamptz not null,
   intentos int not null default 0
 );
+
+-- Transferencias de una sola cuenta bancaria compartida por toda la instalación.
+create table if not exists transferencias (
+  id serial primary key,
+  usuario_id int not null references usuarios(id),
+  sucursal_id int not null references sucursales(id),
+  empleado_nombre text not null,
+  sucursal_nombre text not null,
+  fecha_operacion date not null,
+  creado_at timestamptz not null default now(),
+  monto numeric(14,2) not null check (monto > 0),
+  referencia text not null unique,
+  huella text not null unique,
+  mime text not null check (mime in ('application/pdf','image/jpeg','image/png','image/webp')),
+  archivo bytea not null check (octet_length(archivo) between 1 and 4194304),
+  estado text not null default 'informada' check (estado in ('informada','verificada','observada')),
+  revisado_por int references usuarios(id),
+  revisado_at timestamptz,
+  nota_revision text
+);
+create index if not exists transferencias_fecha on transferencias(fecha_operacion, id);
+create index if not exists transferencias_usuario on transferencias(usuario_id, id);

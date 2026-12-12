@@ -16,3 +16,25 @@ self.addEventListener('notificationclick', (e) => {
     return self.clients.openWindow(url);
   }));
 });
+
+// El archivo compartido queda temporalmente en este dispositivo; nunca se atribuye
+// ni se envía hasta que un cajero autenticado confirme la operación.
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin || url.pathname !== '/transferencias/compartir' || e.request.method !== 'POST') return;
+  e.respondWith((async () => {
+    const destino = new URL('/transferencias', self.location.origin);
+    try {
+      const form = await e.request.formData();
+      const files = form.getAll('comprobante');
+      const archivo = files[0];
+      if (files.length !== 1 || !(archivo instanceof Blob) || archivo.size < 1 || archivo.size > 4194304) throw new Error('archivo');
+      const cache = await caches.open('control-cajas-transferencia-temporal-v1');
+      await cache.put(new URL('/transferencias/archivo-temporal', self.location.origin), new Response(archivo, {
+        headers: { 'Content-Type': archivo.type || 'application/octet-stream', 'X-Compartido-En': String(Date.now()) }
+      }));
+      destino.searchParams.set('compartido', '1');
+    } catch { destino.searchParams.set('error', 'compartir'); }
+    return Response.redirect(destino.href, 303);
+  })());
+});
