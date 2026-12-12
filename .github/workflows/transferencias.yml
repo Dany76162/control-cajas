@@ -1,0 +1,49 @@
+name: Validar transferencias
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prueba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: prueba
+          POSTGRES_DB: control_cajas_prueba
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:prueba@localhost:5432/control_cajas_prueba
+      ADMIN_USUARIO: central
+      ADMIN_PASSWORD: central1234
+      COOKIE_INSEGURA: '1'
+      COPIAS_AUTOMATICAS: '0'
+      BASE: http://localhost:3100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run migrar && npm run demo
+      - run: npm run prueba
+      - run: npm run build
+      - name: Probar transferencias con PostgreSQL de prueba
+        run: |
+          npm run start -- --port 3100 > /tmp/control-cajas.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true; cat /tmp/control-cajas.log' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3100/login >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:3100/login >/dev/null
+          node pruebas/transferencias-flujo.mjs

@@ -10,11 +10,13 @@ const ICONOS: Record<string, string> = {
   presentismo: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a7 7 0 0 1 11-5.7M15 18l2.5 2.5L22 15',
   boletas: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4',
   licencias: 'M4 5h16v16H4zM4 10h16M8 2v5M16 2v5',
+  transferencias: 'M3 7h17M16 3l4 4-4 4M21 17H4M8 13l-4 4 4 4',
   contador: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   admin: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4',
 };
 const ENLACES = [
   ['/central', 'Panel', 'panel'], ['/central/presentismo', 'Presentismo', 'presentismo'], ['/central/boletas', 'Boletas', 'boletas'],
+  ['/central/transferencias', 'Transferencias', 'transferencias'],
   ['/central/licencias', 'Licencias y feriados', 'licencias'], ['/central/informe', 'Contador', 'contador'], ['/central/admin', 'Administración', 'admin'],
 ] as const;
 

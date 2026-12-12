@@ -62,7 +62,8 @@ export async function ingresar(_: Resultado, f: FormData): Promise<Resultado> {
   // Con el segundo paso activado, la contraseña sola no alcanza: falta el código del celular.
   if (u.totp_activo) { await crearPaso2(u.id); redirect('/login/codigo'); }
   await crearSesion(u.id);
-  redirect('/');
+  const compartido=f.get('compartido');
+  redirect(typeof compartido==='string'&&/^[a-f0-9-]{36}$/.test(compartido)?'/transferencias?compartido='+compartido:'/');
 }
 
 // Segundo paso del ingreso: el código de 6 números de la app del celular.
@@ -202,7 +203,7 @@ export async function guardarAviso(texto: string): Promise<Resultado> {
     on conflict (endpoint) do update set usuario_id = excluded.usuario_id, p256dh = excluded.p256dh, auth = excluded.auth`, [u.id, endpoint, p256dh, auth]);
   const h = await headers(), host = h.get('x-forwarded-host') ?? h.get('host');
   if (host) await q(`insert into config (clave, valor) values ('push_origen', $1) on conflict (clave) do update set valor = excluded.valor`, [`https://${host}`]);
-  return { ok: 'Listo: este equipo va a recibir un aviso cada vez que alguien marque presente.' };
+  return { ok: 'Listo: este equipo va a recibir avisos de presentismo y transferencias.' };
 }
 export async function quitarAviso(endpoint: string): Promise<Resultado> {
   const u = await sesion('central');

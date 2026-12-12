@@ -14,6 +14,10 @@ export async function GET() {
     start_url: '/',
     scope: '/',
     display: 'standalone',
+    share_target: {
+      action: '/transferencias/compartir', method: 'POST', enctype: 'multipart/form-data',
+      params: { files: [{ name: 'comprobante', accept: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', '.pdf', '.jpg', '.jpeg', '.png', '.webp'] }] },
+    },
     background_color: '#f3f5f7',
     theme_color: '#0b5d78',
     icons: [192, 512].map((t) => ({ src: `/icono/${t}?v=${m.version}`, sizes: `${t}x${t}`, type: 'image/png', purpose: 'any' })),

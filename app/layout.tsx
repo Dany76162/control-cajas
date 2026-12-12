@@ -5,6 +5,7 @@ import { getSesion } from '@/lib/auth';
 import { salir } from './acciones';
 import { getMarca, NOMBRE_APP } from '@/lib/marca';
 import { BotonInstalar } from '@/componentes/BotonInstalar';
+import { RegistroCompartir } from '@/componentes/RegistroCompartir';
 import { Menu } from '@/componentes/Menu';
 
 export const viewport: Viewport = { themeColor: '#0b5d78' };
@@ -26,6 +27,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="es">
       <body className={central ? 'con-menu' : ''}>
+        <RegistroCompartir />
         {central && <Menu marca={m.empresa || NOMBRE_APP} logo={logo} nombre={u.nombre} salir={salir} />}
         <div className="wrap">
           {!central && (

@@ -8,7 +8,7 @@
     "start": "npm run migrar && next start",
     "migrar": "tsx scripts/migrar.ts",
     "demo": "tsx scripts/demo.ts",
-    "prueba": "tsx pruebas/monto.test.ts && tsx pruebas/estado.test.ts && tsx pruebas/telefono.test.ts && tsx pruebas/dias.test.ts && tsx pruebas/vacaciones.test.ts",
+    "prueba": "tsx pruebas/monto.test.ts && tsx pruebas/estado.test.ts && tsx pruebas/telefono.test.ts && tsx pruebas/dias.test.ts && tsx pruebas/vacaciones.test.ts && tsx pruebas/transferencias.test.ts",
     "prueba:informe": "node pruebas/informe.mjs",
     "prueba:app": "node pruebas/app.mjs",
     "prueba:copias": "node pruebas/copias.mjs",
