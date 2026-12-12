@@ -24,7 +24,7 @@ async function sesion(usuario){
 }
 async function subir(u,ref,bytes,extras={}){
   const f=new FormData();
-  for(const [k,v] of Object.entries({usuario:u.id,sucursal:u.sucursal_id,fecha,monto:'150.000,50',referencia:ref,confirmo:'si',...extras}))f.set(k,String(v));
+  for(const [k,v] of Object.entries({usuario:u.id,sucursal:u.sucursal_id,fecha,monto:'150.000,50',referencia:ref,confirmo:'si',clave:'cajero1234',...extras}))f.set(k,String(v));
   f.set('comprobante',new Blob([bytes],{type:'application/pdf'}),'prueba.pdf');
   return fetch(BASE+'/api/transferencias',{method:'POST',headers:{cookie:u.cookie,'X-Control-Cajas':'transferencia'},body:f});
 }

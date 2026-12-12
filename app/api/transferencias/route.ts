@@ -1,10 +1,11 @@
 import { after } from 'next/server';
 import { createHash } from 'node:crypto';
 import { getSesion } from '@/lib/auth';
-import { q } from '@/lib/db';
-import { hoyAR, esFecha, hora } from '@/lib/fecha';
-import { parseMonto, formatMonto } from '@/lib/monto';
-import { avisarCentral } from '@/lib/push';
+import { hoyAR, esFecha } from '@/lib/fecha';
+import { parseMonto } from '@/lib/monto';
+import { confirmarIdentidad } from '@/lib/transferencias-identidad';
+import { enviarAvisosTransferencias } from '@/lib/transferencias-avisos';
+import { pool } from '@/lib/db';
 import { sucursalTransferencia } from '@/lib/transferencias';
 import { MAX_COMPROBANTE, mimeComprobante, normalizarReferencia } from '@/lib/transferencias-validacion';
 
@@ -21,6 +22,9 @@ export async function POST(req: Request) {
   let f: FormData;
   try { f = await req.formData(); } catch { return error('No se pudo leer el comprobante.'); }
   if (f.get('confirmo') !== 'si' || f.get('usuario') !== String(u.id) || f.get('sucursal') !== String(s.id)) return error('Cambió el usuario o la sucursal. Recargá y confirmá tus datos.');
+  const identidad=await confirmarIdentidad(u.id,f.get('clave'));
+  if(identidad==='bloqueada')return error('Demasiados intentos. Esperá cinco minutos.',429);
+  if(identidad!=='ok')return error('Contraseña incorrecta. Si no es tu usuario, salí e ingresá con el tuyo.',403);
   const fecha = f.get('fecha'), monto = parseMonto(f.get('monto')), referencia = normalizarReferencia(f.get('referencia'));
   if (!esFecha(fecha) || fecha > hoyAR()) return error('La fecha de operación no es válida.');
   if (monto === null || monto <= 0) return error('Ingresá un monto mayor a cero.');
@@ -30,10 +34,30 @@ export async function POST(req: Request) {
   const bytes = Buffer.from(await archivo.arrayBuffer()), mime = mimeComprobante(bytes);
   if (!mime) return error('Usá un PDF o imagen JPG, PNG o WEBP válida.');
   const huella = createHash('sha256').update(bytes).digest('hex');
-  const [fila] = await q<{ id: number; creado_at: Date }>(
-    'insert into transferencias (usuario_id,sucursal_id,empleado_nombre,sucursal_nombre,fecha_operacion,monto,referencia,huella,mime,archivo) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict do nothing returning id,creado_at',
-    [u.id,s.id,u.nombre,s.nombre,fecha,monto,referencia,huella,mime,bytes]);
-  if (!fila) return error('Este comprobante o número de operación ya fue registrado en la cuenta compartida. Consultá a la central.',409);
-  after(() => avisarCentral('Transferencia informada por '+u.nombre, s.nombre+' · '+formatMonto(monto)+' · '+hora(fila.creado_at)+' hs', '/central/transferencias?fecha='+fecha).catch(console.error));
-  return Response.json({ id: fila.id }, { status: 201 });
+  const cli=await pool.connect();
+  let id:number;
+  try {
+    await cli.query('begin');
+    // Serializa coincidencias por día e importe; no bloquea operaciones legítimas iguales.
+    await cli.query('select pg_advisory_xact_lock(hashtext($1))',[fecha+'|'+monto.toFixed(2)]);
+    const repetida=await cli.query('select id,usuario_id,monto,fecha_operacion::text as fecha,referencia,huella from transferencias where referencia=$1 or huella=$2',[referencia,huella]);
+    if(repetida.rowCount){
+      await cli.query('rollback');
+      const t=repetida.rows[0];
+      if(repetida.rows.length===1&&t.usuario_id===u.id&&Number(t.monto)===monto&&t.fecha===fecha&&t.referencia===referencia&&t.huella===huella)return Response.json({id:t.id,repetida:true});
+      return error('Este comprobante o número de operación ya fue registrado. Consultá a central.',409);
+    }
+    const similar=await cli.query("select 1 from transferencias where fecha_operacion=$1 and monto=$2 and estado<>'anulada' limit 1",[fecha,monto]);
+    if(similar.rowCount&&f.get('confirmo_similar')!=='si'){
+      await cli.query('rollback');
+      return Response.json({error:'Ya existe otra transferencia con la misma fecha e importe. Revisá el número de operación y confirmá si realmente es distinta.',similar:true},{status:409});
+    }
+    const r=await cli.query('insert into transferencias (usuario_id,sucursal_id,empleado_nombre,sucursal_nombre,fecha_operacion,monto,referencia,huella,mime,archivo,posible_duplicado) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict do nothing returning id',[u.id,s.id,u.nombre,s.nombre,fecha,monto,referencia,huella,mime,bytes,!!similar.rowCount]);
+    if(!r.rowCount){await cli.query('rollback');return error('El comprobante ya fue registrado.',409);}
+    id=r.rows[0].id;
+    await cli.query('commit');
+  }catch(err){await cli.query('rollback').catch(()=>{});console.error('Error registrando transferencia',err);return error('No se pudo guardar. Reintentá con el mismo comprobante.',503);}
+  finally{cli.release();}
+  after(()=>enviarAvisosTransferencias(id).catch(console.error));
+  return Response.json({id},{status:201});
 }
