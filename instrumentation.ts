@@ -1,7 +1,16 @@
 // Al arrancar el servidor queda programada la copia de seguridad automática: revisa cada hora
 // y hace una si hoy todavía no hay, o si la de hoy tiene más de seis horas.
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NEXT_PHASE === 'phase-production-build' || process.env.COPIAS_AUTOMATICAS === '0') return;
+  if (process.env.NEXT_RUNTIME !== 'nodejs' || process.env.NEXT_PHASE === 'phase-production-build') return;
+  const a=globalThis as unknown as {__avisosTransferencias?:boolean};
+  if(!a.__avisosTransferencias){
+    a.__avisosTransferencias=true;
+    const {enviarAvisosTransferencias}=await import('./lib/transferencias-avisos');
+    const revisarAvisos=()=>enviarAvisosTransferencias().catch(e=>console.error('Avisos transferencias:',e));
+    setTimeout(revisarAvisos,15_000).unref();
+    setInterval(revisarAvisos,60_000).unref();
+  }
+  if(process.env.COPIAS_AUTOMATICAS==='0')return;
   const g = globalThis as unknown as { __copias?: boolean };
   if (g.__copias) return;
   g.__copias = true;

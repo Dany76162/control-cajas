@@ -20,9 +20,9 @@ export const SIN_VOLUMEN = process.env.NODE_ENV === 'production' && !volumen && 
 const HORAS_ENTRE_COPIAS = 6;
 const TANDA = 2000;
 // Accesos temporales: no se copian (quien restaura vuelve a entrar con su contraseña).
-const EXCLUIDAS = ['sesiones', 'invitaciones', 'informe_enlaces'];
+const EXCLUIDAS = ['sesiones', 'invitaciones', 'informe_enlaces', 'transferencias_intentos'];
 // Orden de carga al restaurar, por las referencias entre tablas. Las que no estén acá van al final.
-const ORDEN = ['sucursales', 'cajas', 'usuarios', 'turnos', 'correcciones', 'cargas', 'cierres_tipo', 'boletas_turno', 'config', 'equipos', 'licencias', 'feriados'];
+const ORDEN = ['sucursales', 'cajas', 'usuarios', 'turnos', 'correcciones', 'cargas', 'cierres_tipo', 'boletas_turno', 'config', 'equipos', 'licencias', 'feriados', 'transferencias', 'transferencias_historial'];
 const ARCHIVO = /^copia_(\d{4}-\d{2}-\d{2})\.jsonl\.gz$/;
 
 export type Copia = { archivo: string; fecha: string; bytes: number; hecha: Date };
@@ -71,7 +71,7 @@ async function volcar(destino: string) {
         continue;
       }
       for (let desde = 0; ;) {
-        const r = await cli.query(`select x.id, to_jsonb(x) as f from ${id(t)} x where x.id > $1 order by x.id limit ${TANDA}`, [desde]);
+        const r = await cli.query(`select x.id, to_jsonb(x) as f from ${id(t)} x where x.id > $1 order by x.id limit ${t === 'transferencias' ? 1 : TANDA}`, [desde]);
         if (!r.rows.length) break;
         await escribir({ t, f: r.rows.map((x) => x.f) });
         desde = r.rows[r.rows.length - 1].id;
@@ -176,6 +176,8 @@ export async function enviarPendienteADrive(): Promise<string | null> {
   const huella = `${ultima.archivo}:${ultima.hecha.getTime()}`;
   if (d.enviada === huella && !d.error) return null;
   try {
+    // Evita cargar copias enormes en memoria y deja un aviso visible en Administración.
+    if(ultima.bytes>30*1024*1024)throw new Error('La copia supera 30 MB. Descargala desde Administración y guardala externamente; el envío automático a Drive requiere un respaldo de mayor capacidad.');
     const datos = (await readFile(join(COPIAS_DIR, ultima.archivo))).toString('base64');
     const v = await llamarDrive(d.url, { clave: d.clave, nombre: ultima.archivo, datos });
     await anotar({ drive_version: String(v), drive_enviada: huella, drive_enviada_at: new Date().toISOString(), drive_error: '' });

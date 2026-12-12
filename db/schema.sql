@@ -190,3 +190,53 @@ create table if not exists pasos2 (
   vence_at timestamptz not null,
   intentos int not null default 0
 );
+
+-- Transferencias de una sola cuenta bancaria compartida por toda la instalación.
+create table if not exists transferencias (
+  id serial primary key,
+  usuario_id int not null references usuarios(id),
+  sucursal_id int not null references sucursales(id),
+  empleado_nombre text not null,
+  sucursal_nombre text not null,
+  fecha_operacion date not null,
+  creado_at timestamptz not null default now(),
+  monto numeric(14,2) not null check (monto > 0),
+  referencia text not null unique,
+  huella text not null unique,
+  mime text not null check (mime in ('application/pdf','image/jpeg','image/png','image/webp')),
+  archivo bytea not null check (octet_length(archivo) between 1 and 4194304),
+  estado text not null default 'informada' check (estado in ('informada','verificada','observada')),
+  revisado_por int references usuarios(id),
+  revisado_at timestamptz,
+  nota_revision text
+);
+create index if not exists transferencias_fecha on transferencias(fecha_operacion, id);
+create index if not exists transferencias_usuario on transferencias(usuario_id, id);
+
+-- Historial de revisión, identidad confirmada y cola durable de avisos.
+alter table transferencias add column if not exists responsable_id int references usuarios(id);
+alter table transferencias add column if not exists responsable_nombre text;
+alter table transferencias add column if not exists aviso_enviado_at timestamptz;
+alter table transferencias add column if not exists aviso_proximo_at timestamptz not null default now();
+alter table transferencias add column if not exists aviso_intentos int not null default 0;
+alter table transferencias add column if not exists posible_duplicado boolean not null default false;
+alter table transferencias drop constraint if exists transferencias_estado_check;
+alter table transferencias add constraint transferencias_estado_check check (estado in ('informada','verificada','observada','anulada'));
+create index if not exists transferencias_pendientes on transferencias(estado, fecha_operacion);
+create index if not exists transferencias_aviso on transferencias(aviso_proximo_at) where aviso_enviado_at is null;
+create table if not exists transferencias_historial (
+  id serial primary key,
+  transferencia_id int not null references transferencias(id) on delete cascade,
+  central_id int not null references usuarios(id),
+  central_nombre text not null,
+  motivo text not null,
+  antes jsonb not null,
+  despues jsonb not null,
+  creado_at timestamptz not null default now()
+);
+create index if not exists transferencias_historial_operacion on transferencias_historial(transferencia_id,id);
+create table if not exists transferencias_intentos (
+  usuario_id int primary key references usuarios(id) on delete cascade,
+  intentos int not null,
+  vence_at timestamptz not null
+);

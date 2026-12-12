@@ -47,8 +47,8 @@ export function Avisos({ clave, guardar, quitar, probar, soloInvitar }: { soloIn
     <div className="avisos" id="avisos">
       {estado === 'no' && <p className="ayuda">🔔 Para recibir un aviso cuando alguien marca presente: en iPhone, agregá primero el sistema a la pantalla de inicio (Safari → Compartir → «Agregar a inicio») y abrilo desde ese ícono. En Android o computadora, abrilo con Chrome.</p>}
       {estado === 'bloqueado' && <p className="ayuda">🔕 Las notificaciones están bloqueadas para este sitio. Habilitalas en los ajustes del navegador (ícono a la izquierda de la dirección → Notificaciones → Permitir) y volvé a entrar.</p>}
-      {estado === 'apagado' && <><span>🔔 Recibí un aviso en este equipo cada vez que un empleado marca presente.</span><button type="button" className="btn chico" disabled={ocupado} onClick={activar}>Activar avisos</button></>}
-      {estado === 'activo' && <><span>🔔 Avisos de presente activados en este equipo.</span>
+      {estado === 'apagado' && <><span>🔔 Recibí avisos de presentismo y transferencias en este equipo.</span><button type="button" className="btn chico" disabled={ocupado} onClick={activar}>Activar avisos</button></>}
+      {estado === 'activo' && <><span>🔔 Avisos de presentismo y transferencias activados en este equipo.</span>
         <button type="button" className="btn sec chico" disabled={ocupado} onClick={hacer(async () => setMsg(await probar()))}>Enviar aviso de prueba</button>
         <button type="button" className="btn sec chico" disabled={ocupado} onClick={desactivar}>Desactivar</button></>}
       {estado === 'activo' && <p className="ayuda" style={{ flexBasis: '100%' }}>¿Llega sin sonido? En el teléfono: Ajustes → Notificaciones → buscá esta app (o Chrome) → elegí «Con sonido» o «Alertas». El modo silencio o «No molestar» también los calla.</p>}
